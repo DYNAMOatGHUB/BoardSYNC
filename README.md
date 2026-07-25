@@ -10,9 +10,10 @@ BoardSYNC runs on a computation server and automatically analyzes lecture record
 
 BoardSYNC takes a lecture video as input and produces a comprehensive evaluation report covering:
 - **Content Coverage** — What was written/taught on the board vs. what was expected
-- **Structured Transcription** — Every board state captured and transcribed into Markdown
-- **Teaching Flow Analysis** — How content evolved over time (via timestamps)
+- **Structured Transcription** — Every board state captured and transcribed into Markdown & LaTeX
+- **Teaching Flow Analysis** — How content evolved over time (via SSIM stable-state timestamps)
 - **Completeness Assessment** — Was the curriculum delivered fully?
+- **Web Dashboard & Path Navigation** — Multi-view dashboard for HoDs, educators, and students
 
 The goal is to give institutions, HoDs, and faculty themselves an objective, data-driven view of each class — without manually watching hours of video.
 
@@ -20,17 +21,63 @@ The goal is to give institutions, HoDs, and faculty themselves an objective, dat
 
 ## Architecture
 
-BoardSYNC is a modular multi-pipeline system running on a computation server. Each pipeline is independently deployable and feeds into the next:
+BoardSYNC is a modular multi-pipeline system running on a computation server with a React Web Dashboard:
 
 ```
 BoardSYNC/
 │
+├── frontend-dashboard/     ✅ ACTIVE  — Web dashboard, path router, board OCR & faculty reports
 ├── pipeline-vision/        ✅ ACTIVE  — Smartboard frame extraction + VLM transcription
 ├── pipeline-audio/         ✅ ACTIVE  — Audio normalization, VAD, diarization, Whisper ASR
-├── pipeline-reasoning/     🔜 PLANNED — Evaluation engine, scoring, report generation
-├── backend-core/           🔜 PLANNED — API server, database, auth
-├── frontend-dashboard/     🔜 PLANNED — Student/educator web UI
 ├── edge-apk/               ✅ ACTIVE  — Android app for on-device lecture capture
+├── pipeline-reasoning/     ⚡ READY   — Evaluation engine, scoring, report generation
+└── backend-core/           🔜 PLANNED — API server, database, auth
+```
+
+---
+
+## Module Status & Feature Matrix
+
+| Module | Purpose | Status | Key Stack |
+|--------|---------|--------|-----------|
+| `frontend-dashboard` | Web UI for HoDs, faculty & students with path routing | ✅ Active | React 18, Vite, React Router, Recharts, KaTeX |
+| `pipeline-vision` | Smartboard frame extraction & VLM board OCR | ✅ Active | SSIM Filtering, Qwen2.5-VL-7B (4-bit) |
+| `pipeline-audio` | FFmpeg normalization → Silero VAD → speaker diarization → Whisper-Turbo ASR | ✅ Active | PyTorch, Whisper-Turbo, Silero VAD |
+| `edge-apk` | Android app for automated classroom recording | ✅ Active | Kotlin, Android SDK |
+| `pipeline-reasoning` | Evaluation engine — scores teaching quality, generates faculty report | ⚡ Ready | BoardSYNC Reasoning Evaluator |
+| `backend-core` | FastAPI server, PostgreSQL, job queue (Celery), auth | Planned | Python, FastAPI, PostgreSQL |
+
+---
+
+## frontend-dashboard — Web Application & Path Navigation
+
+**Status: ✅ Active**
+
+A modern, glassmorphic Web Dashboard built for institutions, HoDs, faculty self-review, and students.
+
+### Key Navigation Paths & Routes
+
+- `/dashboard` — Overview metrics (Total Lectures, Board Legibility 89.5, SSIM extraction 99.2%), live classroom camera stream simulator, recent evaluations table, weekly score trends.
+- `/lectures` — Smartboard OCR inspector with timestamped SSIM board frames (`02m_15s`, `06m_03s`), KaTeX LaTeX equation rendering, and synchronized Whisper audio transcripts.
+- `/reports` — Objective faculty scorecards (87/100), topic coverage matrix with time spent per topic, Recharts visual analytics, and HoD executive summary.
+- `/pipelines` — Real-time multi-pipeline system monitor (`pipeline-vision`, `pipeline-audio`, `pipeline-reasoning`, `edge-apk`), GPU VRAM status, and live `.mp4` video uploader simulator.
+- `/qa` — Interactive RAG AI Tutor assistant for querying lecture board math and concept notes.
+- `/settings` — SSIM motion threshold (`0.98`) & change threshold (`0.95`) sliders, VLM quantization options (4-bit vs 8-bit), and Edge APK device pairing.
+
+### Quick Start
+
+```bash
+# From repository root, navigate to frontend-dashboard
+cd frontend-dashboard
+
+# Install dependencies
+npm install
+
+# Run local development server
+npm run dev
+
+# Build production bundle
+npm run build
 ```
 
 ---
@@ -39,7 +86,7 @@ BoardSYNC/
 
 **Status: ✅ Active**
 
-The first completed pipeline. Processes lecture video to extract and transcribe every unique board state.
+Processes lecture video to extract and transcribe every unique board state.
 
 ### How It Works
 
@@ -68,25 +115,6 @@ cd pipeline-vision
 
 # Run the full pipeline on a lecture recording
 python run_vision_pipeline.py --video "lecture_recording.mp4"
-
-# Arguments:
-#   --video        Path to the lecture video (required)
-#   --frames-dir   Where to save extracted frames (default: ./test-frames)
-#   --output       Output report file (default: smartboard_context.md)
-```
-
-### Output Example
-
-```markdown
-# Smartboard Transcription
-
-## Timestamp: 06m_03s
-Slide: "OS FOUNDATIONS & KERNEL ARCHITECTURE"
-Topics covered: Linux Systems, OS Overview, Control Flow, UI, App Management
-
-## Timestamp: 06m_54s
-### Control Flow Diagram
-User -> Application -> Operating System -> Hardware
 ```
 
 ### Hardware Requirements (Computation Server)
@@ -100,32 +128,19 @@ User -> Application -> Operating System -> Hardware
 
 ---
 
-## Upcoming Pipelines
+## Evaluation Report Output
 
-| Module | Purpose | Status |
-|--------|---------|--------|
-| `pipeline-audio` | FFmpeg normalization → Silero VAD → speaker diarization → Whisper-Turbo ASR | ✅ Active |
-| `pipeline-reasoning` | Evaluation engine — scores teaching quality, generates faculty report | Planned |
-| `backend-core` | FastAPI server, PostgreSQL, job queue (Celery), auth | Planned |
-| `frontend-dashboard` | Web dashboard for HoDs, admin, and faculty self-review | Planned |
-| `edge-apk` | Android app for automated classroom recording | ✅ Active |
-
----
-
-## Evaluation Report (End Goal)
-
-Once all pipelines are connected, BoardSYNC will generate a structured faculty evaluation report like:
+BoardSYNC generates structured faculty evaluation scorecards:
 
 ```
-Faculty Evaluation Report — Dr. [Name]
-Course: Operating Systems | Date: 2026-07-02
+Faculty Evaluation Report — Dr. Arvind Ramesh
+Course: Operating Systems (CS-401) | Date: 2026-07-24
 
 Board Coverage Score:     87/100
-Topics Delivered:         5 / 6 planned
-Avg Board Legibility:     High
-Teaching Pace:            Moderate (30 stable states in 45 min)
-Audio Clarity:            Delivered by pipeline-audio (Whisper-Turbo ASR)
-Content Accuracy:         [pipeline-reasoning — coming soon]
+Topics Delivered:         5 / 6 planned syllabus topics
+Avg Board Legibility:     High (Qwen2.5-VL OCR)
+Teaching Pace:            Optimal (30 stable SSIM states in 45 min)
+Audio Clarity:            Clear (Silero VAD + Whisper ASR)
 ```
 
 ---
