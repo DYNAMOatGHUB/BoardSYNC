@@ -20,3 +20,7 @@ __pycache__/
 *.pt
 *.safetensors
 *.onnx
+*.wav
+*.mp3
+*.zip
+received_sessions/
