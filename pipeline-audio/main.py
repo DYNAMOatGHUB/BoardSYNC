@@ -11,7 +11,7 @@ app = FastAPI(title="Edge Smartboard Ingestion Engine")
 
 def cleanup_temp_files(*file_paths):
     for path in file_paths:
-        if path and os.path.exists(path):
+        if path and os.path.exists(path) and not path.endswith('.md'):
             try:
                 if os.path.isdir(path):
                     shutil.rmtree(path, ignore_errors=True)

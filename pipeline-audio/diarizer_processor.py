@@ -45,8 +45,8 @@ def cluster_speakers(audio_input):
     if isinstance(audio_input, str):
         pipeline = get_diarization_pipeline()
         if pipeline:
-            print(f"[Diarizer] Running PyAnnote Diarization on: {audio_input}")
-            diarization = pipeline(audio_input)
+            print(f"[Diarizer] Running GPU-Batched PyAnnote Diarization (batch_size=32) on: {audio_input}")
+            diarization = pipeline(audio_input, batch_size=32)
             diarized_output = []
             for turn, _, speaker in diarization.itertracks(yield_label=True):
                 diarized_output.append({
