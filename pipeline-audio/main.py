@@ -1,7 +1,7 @@
 import os
 import shutil
 import time
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse
 from audio_processor import normalize_audio
 from diarizer_processor import cluster_speakers
@@ -9,16 +9,29 @@ from transcribe_processor import transcribe_audio_segments
 
 app = FastAPI(title="Edge Smartboard Ingestion Engine")
 
+def cleanup_temp_files(*file_paths):
+    for path in file_paths:
+        if path and os.path.exists(path):
+            try:
+                if os.path.isdir(path):
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    os.remove(path)
+                print(f"[Cleanup] Removed temporary file/dir: {path}")
+            except Exception as e:
+                print(f"[Cleanup] Warning: Failed to remove {path}: {e}")
+
 @app.get("/")
 async def root():
     return {"engine_status": "ONLINE"}
 
 @app.post("/api/v1/ingest")
-async def ingest_session(file: UploadFile = File(...)):
+async def ingest_session(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     file_extension = os.path.splitext(file.filename)[1].lower()
     if file_extension not in [".zip", ".wav"]:
         raise HTTPException(status_code=400, detail="Invalid file type.")
 
+    os.makedirs("./received_sessions", exist_ok=True)
     target_path = os.path.join("./received_sessions", file.filename)
     try:
         with open(target_path, "wb") as buffer:
@@ -27,6 +40,13 @@ async def ingest_session(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
     analysis_result = execute_audio_pipeline(target_path)
+
+    # Schedule background cleanup of uploaded & normalized temporary audio files
+    temp_files = analysis_result.get("_cleanup_files", [target_path])
+    background_tasks.add_task(cleanup_temp_files, *temp_files)
+    
+    # Remove internal cleanup tracking key before sending JSON response
+    analysis_result.pop("_cleanup_files", None)
 
     return JSONResponse(status_code=200, content={"status": "success", "pipeline_output": analysis_result})
 
@@ -92,6 +112,11 @@ def execute_audio_pipeline(file_path: str):
 
     elapsed_time = round(time.time() - start_time, 2)
 
+    # List of temporary audio files to be cleaned up after API response is sent
+    cleanup_list = [file_path]
+    if 'normalized_file_path' in locals() and normalized_file_path != file_path:
+        cleanup_list.append(normalized_file_path)
+
     return {
         "original_file": os.path.basename(file_path),
         "pipeline_status": "Processing Complete",
@@ -99,7 +124,8 @@ def execute_audio_pipeline(file_path: str):
         "processing_time_seconds": elapsed_time,
         "tagged_transcript_json": full_transcript,
         "tagged_transcript_markdown": markdown_content,
-        "saved_md_file": md_path
+        "saved_md_file": md_path,
+        "_cleanup_files": cleanup_list
     }
 
 if __name__ == "__main__":

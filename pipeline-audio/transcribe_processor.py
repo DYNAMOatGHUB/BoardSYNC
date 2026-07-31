@@ -27,28 +27,32 @@ def transcribe_audio_segments(audio_path: str, diarized_segments: list) -> list:
     final_transcript = []
 
     for seg in diarized_segments:
-        if audio_data is not None:
-            start_idx = max(0, int(seg["start"] * sr))
-            end_idx = min(len(audio_data), int(seg["end"] * sr))
-            chunk = audio_data[start_idx:end_idx]
-            if len(chunk) == 0:
-                continue
-            segments, info = model.transcribe(chunk, beam_size=1)
-        else:
-            segments, info = model.transcribe(
-                audio_path,
-                beam_size=1,
-                clip_timestamps=f"{seg['start']},{seg['end']}"
-            )
-        
-        text_content = " ".join([s.text for s in segments]).strip()
-        
-        final_transcript.append({
-            "start": seg["start"],
-            "end": seg["end"],
-            "speaker": seg["speaker"],
-            "text": text_content
-        })
+        try:
+            if audio_data is not None:
+                start_idx = max(0, int(seg["start"] * sr))
+                end_idx = min(len(audio_data), int(seg["end"] * sr))
+                chunk = audio_data[start_idx:end_idx]
+                if len(chunk) == 0:
+                    continue
+                segments, info = model.transcribe(chunk, beam_size=1)
+            else:
+                segments, info = model.transcribe(
+                    audio_path,
+                    beam_size=1,
+                    clip_timestamps=f"{seg['start']},{seg['end']}"
+                )
+            
+            text_content = " ".join([s.text for s in segments]).strip()
+            
+            final_transcript.append({
+                "start": seg["start"],
+                "end": seg["end"],
+                "speaker": seg["speaker"],
+                "text": text_content
+            })
+        except Exception as seg_err:
+            print(f"[Whisper] Warning: Segment ({seg.get('start')}s - {seg.get('end')}s) skipped due to error: {seg_err}")
+            continue
         
     print(f"[Whisper] Transcription complete for {len(final_transcript)} segments.")
     return final_transcript
