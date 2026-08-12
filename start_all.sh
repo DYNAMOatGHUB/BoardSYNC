@@ -117,7 +117,7 @@ start_service() {
 # ── 1. pipeline-audio (port 8000) ────────────────────────────
 cd "$REPO_ROOT/pipeline-audio"
 start_service "pipeline-audio" \
-    bash -c "export LD_LIBRARY_PATH=\$(python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + \":\" + os.path.dirname(nvidia.cudnn.lib.__file__))'):\${LD_LIBRARY_PATH:-} && python3 main.py"
+    /home/techpark-11/anaconda3/bin/python3 main.py
 
 # ── 2. pipeline-vision (port 8001) ───────────────────────────
 cd "$REPO_ROOT/pipeline-vision"
@@ -129,12 +129,12 @@ cd "$REPO_ROOT/pipeline-reasoning"
 # Load .env if present
 [ -f .env ] && export $(grep -v '^#' .env | xargs)
 start_service "pipeline-reasoning" \
-    bash -c "python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8002"
+    /home/techpark-11/anaconda3/bin/python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8002
 
-# ── 4. frontend-dashboard (port 3000) ────────────────────────
+# ── 4. frontend-dashboard (port 5173) ────────────────────────
 cd "$REPO_ROOT/frontend-dashboard"
 start_service "frontend-dashboard" \
-    bash -c "npm run dev -- --host 0.0.0.0 --port 5173"
+    bash -c "export PATH=/home/techpark-11/.nvm/versions/node/v22.22.3/bin:\$PATH && npm run dev -- --host 0.0.0.0 --port 5173"
 
 # ── 5. Nginx reverse proxy (port 80) ─────────────────────────
 echo -e "${CYAN}[BoardSYNC] Starting ${BOLD}Nginx${RESET}${CYAN} reverse proxy...${RESET}"
