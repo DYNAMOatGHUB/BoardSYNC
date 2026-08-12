@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Cpu, Eye, Mic, Sparkles, Smartphone,
-  Upload, CheckCircle2, RefreshCw, Server,
-  Zap, AlertCircle, Loader, Clock
+  Cpu, Eye, Mic, Sparkles,
+  Upload, CheckCircle2, RefreshCw,
+  Zap, AlertCircle, Loader
 } from 'lucide-react';
 import { getVisionHealth, uploadVideoForProcessing, pollVisionJob } from '../api/visionApi.js';
 import { getAudioHealth } from '../api/audioApi.js';
@@ -247,22 +247,6 @@ export const PipelinesView = () => {
           </div>
         </div>
 
-        {/* edge-apk (static — no API yet) */}
-        <div className="glass-panel" style={{ padding: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Smartphone size={22} color="var(--accent-emerald)" />
-              <h3 style={{ fontSize: '1.1rem', color: '#fff', fontWeight: 700 }}>edge-apk</h3>
-            </div>
-            <span className="badge badge-emerald">ACTIVE 📱</span>
-          </div>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-            Android lecture capture app running edge server endpoint
-          </p>
-          <div style={{ fontSize: '0.8rem', background: 'rgba(0,0,0,0.3)', padding: '12px', borderRadius: '8px', color: '#cbd5e1' }}>
-            <div>Managed separately — see edge-apk module</div>
-          </div>
-        </div>
       </div>
     </div>
   );

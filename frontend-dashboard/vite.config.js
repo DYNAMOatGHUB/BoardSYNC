@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     open: false,
-    allowedHosts: 'all',
+    allowedHosts: ['localhost', '127.0.0.1', 'frontend_dashboard', 'boardsync.local', 'all'],
+
     // ── Dev proxy — mirrors Nginx routing so API paths work without Nginx in dev ──
     proxy: {
       '/api/vision': {

@@ -1,290 +1,212 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mockLectures } from '../data/mockData';
-import { getVisionHealth } from '../api/visionApi.js';
+import {
+  Eye, Mic, Sparkles, Activity, Clock, FileVideo,
+  ArrowRight, CheckCircle2, AlertCircle, Loader,
+  Layers, RefreshCw, Terminal
+} from 'lucide-react';
+import { getVisionHealth, listVisionJobs } from '../api/visionApi.js';
 import { getAudioHealth } from '../api/audioApi.js';
 import { getReasoningHealth } from '../api/reasoningApi.js';
-import { 
-  Video, 
-  Award, 
-  CheckCircle2, 
-  Layers, 
-  ArrowRight, 
-  Play, 
-  Clock, 
-  Zap, 
-  Sparkles,
-  TrendingUp,
-  FileSpreadsheet
-} from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+
+const STATUS_COLOR = {
+  COMPLETE:   '#34d399',
+  FAILED:     '#f87171',
+  ANALYZING:  '#818cf8',
+  EXTRACTING: '#fbbf24',
+  QUEUED:     '#94a3b8',
+};
+
+const PipelineCard = ({ icon: Icon, name, port, route, health, color }) => {
+  const online = !!health;
+  return (
+    <div className="glass-panel" style={{ padding: '22px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ padding: '8px', borderRadius: '10px', background: `rgba(${color},0.12)` }}>
+            <Icon size={20} color={`rgb(${color})`} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.95rem' }}>{name}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>:{port} → {route}</div>
+          </div>
+        </div>
+        {online
+          ? <span className="badge badge-emerald"><span className="pulse-dot" /> ONLINE</span>
+          : <span className="badge badge-rose">OFFLINE</span>
+        }
+      </div>
+      {online && (
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: '16px' }}>
+          {health.active_jobs !== undefined && <span>Active Jobs: <strong style={{ color: '#fff' }}>{health.active_jobs}</strong></span>}
+          {health.total_jobs  !== undefined && <span>Total Jobs: <strong style={{ color: '#fff' }}>{health.total_jobs}</strong></span>}
+          {health.active_evaluations !== undefined && <span>Active Evals: <strong style={{ color: '#fff' }}>{health.active_evaluations}</strong></span>}
+          {health.engine_status && !health.active_jobs && health.active_jobs !== 0 && (
+            <span style={{ color: 'var(--accent-emerald)' }}>{health.engine_status}</span>
+          )}
+        </div>
+      )}
+      {!online && (
+        <div style={{ fontSize: '0.8rem', color: '#f87171' }}>Service is not reachable. Check logs with: <code style={{ fontFamily: 'var(--font-mono)' }}>cat logs/{name}.log</code></div>
+      )}
+    </div>
+  );
+};
 
 export const DashboardView = () => {
   const navigate = useNavigate();
+  const [health, setHealth]       = useState({ vision: null, audio: null, reasoning: null });
+  const [jobs, setJobs]           = useState([]);
+  const [jobsLoading, setJobsLoading] = useState(true);
+  const [lastRefresh, setLastRefresh] = useState(null);
 
-  const [pipelineHealth, setPipelineHealth] = useState({ vision: null, audio: null, reasoning: null });
+  const fetchAll = async () => {
+    const [v, a, r] = await Promise.allSettled([
+      getVisionHealth(), getAudioHealth(), getReasoningHealth()
+    ]);
+    setHealth({
+      vision:    v.status === 'fulfilled' ? v.value : null,
+      audio:     a.status === 'fulfilled' ? a.value : null,
+      reasoning: r.status === 'fulfilled' ? r.value : null,
+    });
+    // Fetch real job list from vision pipeline
+    try {
+      const { jobs: list } = await listVisionJobs();
+      setJobs(list || []);
+    } catch { setJobs([]); }
+    setJobsLoading(false);
+    setLastRefresh(new Date());
+  };
 
   useEffect(() => {
-    const check = async () => {
-      const results = await Promise.allSettled([
-        getVisionHealth(), getAudioHealth(), getReasoningHealth()
-      ]);
-      setPipelineHealth({
-        vision:    results[0].status === 'fulfilled' ? results[0].value : null,
-        audio:     results[1].status === 'fulfilled' ? results[1].value : null,
-        reasoning: results[2].status === 'fulfilled' ? results[2].value : null,
-      });
-    };
-    check();
-    const t = setInterval(check, 30000);
+    fetchAll();
+    const t = setInterval(fetchAll, 30000);
     return () => clearInterval(t);
   }, []);
 
-  const chartData = [
-    { day: 'Mon', score: 82, ssimStates: 24 },
-    { day: 'Tue', score: 85, ssimStates: 28 },
-    { day: 'Wed', score: 89, ssimStates: 32 },
-    { day: 'Thu', score: 92, ssimStates: 38 },
-    { day: 'Fri', score: 87, ssimStates: 30 }
-  ];
+  const onlineCount = [health.vision, health.audio, health.reasoning].filter(Boolean).length;
 
   return (
     <div>
-      {/* Metric Summary Cards */}
-      <div className="metrics-grid">
-        <div className="glass-panel" style={{ padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Total Evaluated Lectures</span>
-            <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)' }}>
-              <Video size={20} />
-            </div>
-          </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: '#ffffff' }}>48</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--accent-emerald)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <TrendingUp size={14} /> +12% from last week
-          </div>
+      {/* ── Top bar ── */}
+      <div className="glass-panel" style={{ padding: '20px 24px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h2 style={{ fontSize: '1.4rem', color: '#fff', fontWeight: 700 }}>System Overview</h2>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            {onlineCount}/3 pipelines online
+            {lastRefresh && <span style={{ marginLeft: '12px', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+              Last refresh: {lastRefresh.toLocaleTimeString()}
+            </span>}
+          </p>
         </div>
-
-        <div className="glass-panel" style={{ padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Avg Board Legibility</span>
-            <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--accent-emerald)' }}>
-              <Award size={20} />
-            </div>
-          </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: '#ffffff' }}>89.5 <span style={{ fontSize: '1rem', color: 'var(--text-dim)' }}>/ 100</span></div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--accent-emerald)', marginTop: '4px' }}>High Clarity (Qwen2.5-VL OCR)</div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Curriculum Coverage</span>
-            <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.15)', color: 'var(--accent-amber)' }}>
-              <CheckCircle2 size={20} />
-            </div>
-          </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: '#ffffff' }}>91.2%</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>5.4 Topics / Lecture Avg</div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>SSIM Extraction Efficiency</span>
-            <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(139, 92, 246, 0.15)', color: 'var(--accent-secondary)' }}>
-              <Layers size={20} />
-            </div>
-          </div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: '#ffffff' }}>99.2%</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--accent-primary)', marginTop: '4px' }}>Skipped 4,200 noisy frames</div>
-        </div>
+        <button onClick={fetchAll} className="glass-button" title="Refresh health">
+          <RefreshCw size={15} /> Refresh
+        </button>
       </div>
 
-      {/* Main Grid: Active Capture Feed & Performance Trend */}
-      <div className="content-grid" style={{ marginBottom: '32px' }}>
-        {/* Left: Active Lecture Streams */}
-        <div className="glass-panel" style={{ padding: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-            <div>
-              <h3 style={{ fontSize: '1.2rem', color: '#ffffff', fontWeight: 700 }}>Live Classroom Edge Stream</h3>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Connected via Edge APK on Android Camera Node</p>
-            </div>
-            <span className="badge badge-emerald">
-              <span className="pulse-dot"></span> LIVE RECORDING
-            </span>
-          </div>
+      {/* ── Pipeline Health Cards ── */}
+      <div className="metrics-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', marginBottom: '28px' }}>
+        <PipelineCard icon={Eye}      name="pipeline-vision"    port={8001} route="/api/vision/"    health={health.vision}    color="99,102,241" />
+        <PipelineCard icon={Mic}      name="pipeline-audio"     port={8000} route="/api/audio/"     health={health.audio}     color="16,185,129" />
+        <PipelineCard icon={Sparkles} name="pipeline-reasoning" port={8002} route="/api/reasoning/" health={health.reasoning} color="245,158,11" />
+      </div>
 
-          {/* Video Mockup Frame */}
-          <div style={{ 
-            position: 'relative', 
-            borderRadius: '12px', 
-            overflow: 'hidden', 
-            background: '#040711',
-            aspectRatio: '16/9',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <img 
-              src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1200&q=80" 
-              alt="Classroom Lecture" 
-              style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.8 }}
-            />
-            <div style={{
-              position: 'absolute',
-              top: '12px',
-              left: '12px',
-              background: 'rgba(0,0,0,0.75)',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              backdropFilter: 'blur(8px)',
-              fontSize: '0.8rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#ef4444' }}></span>
-              Hall A-101 (CS-401 OS Kernel)
-            </div>
-
-            <div style={{
-              position: 'absolute',
-              bottom: '12px',
-              left: '12px',
-              right: '12px',
-              background: 'rgba(9, 13, 22, 0.85)',
-              padding: '12px 16px',
-              borderRadius: '10px',
-              backdropFilter: 'blur(12px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <Zap size={18} color="var(--accent-amber)" />
-                <div>
-                  <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#fff' }}>SSIM Stability Index: 0.988</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Stable state detected — Transcribing board context...</div>
-                </div>
-              </div>
-              <button 
-                onClick={() => navigate('/lectures')}
-                className="glass-button glass-button-primary" 
-                style={{ fontSize: '0.8rem', padding: '6px 12px' }}
+      {/* ── Quick Start Guide (shown when no jobs) ── */}
+      {!jobsLoading && jobs.length === 0 && (
+        <div className="glass-panel" style={{ padding: '32px', marginBottom: '24px' }}>
+          <h3 style={{ fontSize: '1.1rem', color: '#fff', fontWeight: 700, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Terminal size={18} color="var(--accent-primary)" /> Getting Started
+          </h3>
+          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            {[
+              { step: '1', label: 'Process a Lecture', desc: 'Upload a .mp4 and .wav to run the vision + audio pipelines', route: '/process', color: 'var(--accent-primary)' },
+              { step: '2', label: 'View Results', desc: 'See extracted smartboard states and the audio transcript', route: '/process', color: 'var(--accent-secondary)' },
+              { step: '3', label: 'Generate Report', desc: 'Run the reasoning pipeline to produce a faculty evaluation', route: '/reports', color: 'var(--accent-amber)' },
+            ].map(s => (
+              <div key={s.step} onClick={() => navigate(s.route)}
+                style={{ flex: '1 1 200px', padding: '18px', borderRadius: '12px', border: '1px solid var(--border-color)', cursor: 'pointer', transition: 'all 0.2s', background: 'rgba(255,255,255,0.02)' }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = s.color}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-color)'}
               >
-                Inspect Boards <ArrowRight size={14} />
-              </button>
-            </div>
+                <div style={{ fontSize: '1.8rem', fontWeight: 900, color: s.color, lineHeight: 1, marginBottom: '8px' }}>{s.step}</div>
+                <div style={{ fontWeight: 700, color: '#fff', marginBottom: '6px' }}>{s.label}</div>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{s.desc}</div>
+              </div>
+            ))}
           </div>
         </div>
+      )}
 
-        {/* Right: Score Trend */}
-        <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column' }}>
-          <h3 style={{ fontSize: '1.2rem', color: '#ffffff', fontWeight: 700, marginBottom: '4px' }}>Teaching Score Trend</h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '20px' }}>Weekly score evolution based on board OCR & audio</p>
-          
-          <div style={{ flex: 1, minHeight: '200px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
-                <defs>
-                  <linearGradient id="scoreColor" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4}/>
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="day" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} domain={[70, 100]} />
-                <Tooltip 
-                  contentStyle={{ background: '#121826', borderColor: '#6366f1', borderRadius: '8px', color: '#fff' }}
-                />
-                <Area type="monotone" dataKey="score" stroke="#6366f1" strokeWidth={3} fillOpacity={1} fill="url(#scoreColor)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Lecture Evaluations Table */}
+      {/* ── Recent Vision Jobs ── */}
       <div className="glass-panel" style={{ padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <h3 style={{ fontSize: '1.2rem', color: '#ffffff', fontWeight: 700 }}>Recent Evaluated Lectures</h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Click on any lecture to view extracted board states and LaTeX notes</p>
+            <h3 style={{ fontSize: '1.1rem', color: '#fff', fontWeight: 700 }}>Recent Vision Jobs</h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Jobs processed by pipeline-vision this session</p>
           </div>
-          <button onClick={() => navigate('/lectures')} className="glass-button">
-            View All Lectures
+          <button onClick={() => navigate('/process')} className="glass-button glass-button-primary" style={{ fontSize: '0.85rem' }}>
+            <FileVideo size={15} /> Process New Lecture <ArrowRight size={14} />
           </button>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                <th style={{ padding: '12px 16px' }}>Lecture & Faculty</th>
-                <th style={{ padding: '12px 16px' }}>Dept</th>
-                <th style={{ padding: '12px 16px' }}>Date</th>
-                <th style={{ padding: '12px 16px' }}>Board States</th>
-                <th style={{ padding: '12px 16px' }}>Evaluation Score</th>
-                <th style={{ padding: '12px 16px' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mockLectures.map((lec) => (
-                <tr 
-                  key={lec.id} 
-                  style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', transition: 'background 0.2s' }}
-                  className="table-row-hover"
-                >
-                  <td style={{ padding: '16px' }}>
-                    <div style={{ fontWeight: 600, color: '#ffffff' }}>{lec.title}</div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)' }}>{lec.code} • {lec.faculty}</div>
-                  </td>
-                  <td style={{ padding: '16px', color: 'var(--text-muted)' }}>{lec.department}</td>
-                  <td style={{ padding: '16px', color: 'var(--text-muted)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Clock size={14} /> {lec.date}
-                    </div>
-                  </td>
-                  <td style={{ padding: '16px' }}>
-                    <span className="badge badge-indigo">
-                      <Layers size={12} /> {lec.boardStatesCount} SSIM States
-                    </span>
-                  </td>
-                  <td style={{ padding: '16px' }}>
-                    <span style={{
-                      fontWeight: 700,
-                      color: lec.score >= 90 ? '#34d399' : '#818cf8',
-                      background: lec.score >= 90 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(99, 102, 241, 0.15)',
-                      padding: '4px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255,255,255,0.1)'
-                    }}>
-                      {lec.score} / 100
-                    </span>
-                  </td>
-                  <td style={{ padding: '16px' }}>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button 
-                        onClick={() => navigate('/lectures')} 
-                        className="glass-button" 
-                        style={{ fontSize: '0.8rem', padding: '6px 12px' }}
-                      >
-                        <Play size={14} /> Board Notes
-                      </button>
-                      <button 
-                        onClick={() => navigate('/reports')} 
-                        className="glass-button" 
-                        style={{ fontSize: '0.8rem', padding: '6px 12px' }}
-                      >
-                        <FileSpreadsheet size={14} /> Report
-                      </button>
-                    </div>
-                  </td>
+        {jobsLoading ? (
+          <div className="empty-state">
+            <Loader size={28} color="var(--accent-primary)" className="spin" />
+            <span>Loading jobs...</span>
+          </div>
+        ) : jobs.length === 0 ? (
+          <div className="empty-state">
+            <Layers size={40} color="var(--text-dim)" />
+            <div style={{ fontWeight: 600, color: '#fff' }}>No jobs yet</div>
+            <div style={{ fontSize: '0.85rem' }}>Upload a lecture video in Process Lecture to get started.</div>
+            <button onClick={() => navigate('/process')} className="glass-button glass-button-primary">
+              Go to Process Lecture <ArrowRight size={14} />
+            </button>
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  <th style={{ padding: '10px 14px' }}>Job ID</th>
+                  <th style={{ padding: '10px 14px' }}>File</th>
+                  <th style={{ padding: '10px 14px' }}>Status</th>
+                  <th style={{ padding: '10px 14px' }}>Frames</th>
+                  <th style={{ padding: '10px 14px' }}>Time</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {jobs.map(job => (
+                  <tr key={job.job_id} className="table-row-hover" style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                    <td style={{ padding: '13px 14px', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+                      {job.job_id.slice(0, 8)}...
+                    </td>
+                    <td style={{ padding: '13px 14px', color: '#e2e8f0', fontWeight: 600 }}>
+                      {job.original_file || '—'}
+                      {job.file_size_mb && <span style={{ marginLeft: '6px', fontSize: '0.75rem', color: 'var(--text-dim)' }}>{job.file_size_mb} MB</span>}
+                    </td>
+                    <td style={{ padding: '13px 14px' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.78rem', color: STATUS_COLOR[job.status] || '#94a3b8',
+                        background: `${STATUS_COLOR[job.status] || '#94a3b8'}18`,
+                        border: `1px solid ${STATUS_COLOR[job.status] || '#94a3b8'}40`,
+                        padding: '3px 9px', borderRadius: '8px'
+                      }}>
+                        {job.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: '13px 14px', color: 'var(--text-muted)' }}>
+                      {job.frame_count ?? <span style={{ color: 'var(--text-dim)' }}>—</span>}
+                    </td>
+                    <td style={{ padding: '13px 14px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Clock size={13} />
+                      {job.elapsed_seconds ? `${job.elapsed_seconds.toFixed(1)}s` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

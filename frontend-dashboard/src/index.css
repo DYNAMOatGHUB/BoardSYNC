@@ -247,3 +247,29 @@ h1, h2, h3, h4, h5, h6 {
     margin-left: 200px;
   }
 }
+
+/* ── Spinner ── */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 0.9s linear infinite; display: inline-block; }
+
+/* ── Progress bar ── */
+.progress-bar-wrap { width:100%; height:6px; background:rgba(255,255,255,0.06); border-radius:99px; overflow:hidden; }
+.progress-bar-fill { height:100%; background:var(--gradient-accent); border-radius:99px; transition:width 0.4s ease; }
+
+/* ── Extra badges ── */
+.badge-rose { background:rgba(244,63,94,0.15); color:#fb7185; border:1px solid rgba(244,63,94,0.3); }
+.badge-cyan { background:rgba(6,182,212,0.15); color:#22d3ee; border:1px solid rgba(6,182,212,0.3); }
+
+/* ── Step circles ── */
+.step-circle { width:36px; height:36px; border-radius:50%; background:var(--gradient-accent); color:#fff; font-weight:800; font-size:1rem; display:flex; align-items:center; justify-content:center; flex-shrink:0; box-shadow:0 0 14px rgba(99,102,241,0.45); }
+.step-circle.done { background:var(--gradient-emerald); box-shadow:0 0 14px rgba(16,185,129,0.45); }
+.step-circle.idle { background:rgba(255,255,255,0.06); box-shadow:none; color:var(--text-dim); border:1px solid var(--border-color); }
+
+/* ── Transcript / code output box ── */
+.transcript-box { background:rgba(0,0,0,0.35); border:1px solid var(--border-color); border-radius:12px; padding:18px 20px; font-family:var(--font-mono); font-size:0.82rem; color:#cbd5e1; white-space:pre-wrap; word-break:break-word; max-height:420px; overflow-y:auto; line-height:1.65; }
+
+/* ── Table row hover ── */
+.table-row-hover:hover { background:rgba(99,102,241,0.06); }
+
+/* ── Empty state ── */
+.empty-state { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:60px 32px; text-align:center; gap:14px; color:var(--text-muted); }
