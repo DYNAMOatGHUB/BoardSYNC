@@ -79,8 +79,8 @@ if [[ "${1:-}" == "--status" ]]; then
     check_service "pipeline-audio"     "http://localhost:8000/"
     check_service "pipeline-vision"    "http://localhost:8001/"
     check_service "pipeline-reasoning" "http://localhost:8002/"
-    check_service "frontend-dashboard" "http://localhost:3000/"
-    check_service "Nginx (gateway)"    "http://localhost:80/"
+    check_service "frontend-dashboard" "http://localhost:5173/"
+    check_service "Nginx (gateway)"    "http://localhost:9090/"
     exit 0
 fi
 
@@ -117,12 +117,12 @@ start_service() {
 # ── 1. pipeline-audio (port 8000) ────────────────────────────
 cd "$REPO_ROOT/pipeline-audio"
 start_service "pipeline-audio" \
-    bash -c "export LD_LIBRARY_PATH=\$(python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + \":\" + os.path.dirname(nvidia.cudnn.lib.__file__))'):$LD_LIBRARY_PATH && python3 main.py"
+    bash -c "export LD_LIBRARY_PATH=\$(python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + \":\" + os.path.dirname(nvidia.cudnn.lib.__file__))'):\${LD_LIBRARY_PATH:-} && python3 main.py"
 
 # ── 2. pipeline-vision (port 8001) ───────────────────────────
 cd "$REPO_ROOT/pipeline-vision"
 start_service "pipeline-vision" \
-    bash -c "source venv/bin/activate && export LD_LIBRARY_PATH=\"\$VIRTUAL_ENV/lib/python3.13/site-packages/nvidia/cu13/lib:\$LD_LIBRARY_PATH\" && export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True && python3 -m uvicorn api:app --host 0.0.0.0 --port 8001"
+    bash -c "source venv/bin/activate && export LD_LIBRARY_PATH=\"\$VIRTUAL_ENV/lib/python3.13/site-packages/nvidia/cu13/lib:\${LD_LIBRARY_PATH:-}\" && export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True && python3 -m uvicorn api:app --host 0.0.0.0 --port 8001"
 
 # ── 3. pipeline-reasoning (port 8002) ────────────────────────
 cd "$REPO_ROOT/pipeline-reasoning"
@@ -134,7 +134,7 @@ start_service "pipeline-reasoning" \
 # ── 4. frontend-dashboard (port 3000) ────────────────────────
 cd "$REPO_ROOT/frontend-dashboard"
 start_service "frontend-dashboard" \
-    bash -c "npm run dev -- --host 0.0.0.0 --port 3000"
+    bash -c "npm run dev -- --host 0.0.0.0 --port 5173"
 
 # ── 5. Nginx reverse proxy (port 80) ─────────────────────────
 echo -e "${CYAN}[BoardSYNC] Starting ${BOLD}Nginx${RESET}${CYAN} reverse proxy...${RESET}"
@@ -170,14 +170,15 @@ check_service() {
 check_service "pipeline-audio     :8000"  "http://localhost:8000/"
 check_service "pipeline-vision    :8001"  "http://localhost:8001/"
 check_service "pipeline-reasoning :8002"  "http://localhost:8002/"
-check_service "frontend-dashboard :3000"  "http://localhost:3000/"
-check_service "Nginx gateway      :80"    "http://localhost:80/"
+check_service "frontend-dashboard :5173"  "http://localhost:5173/"
+check_service "Nginx gateway      :9090"  "http://localhost:9090/"
 
 echo ""
-echo -e "${BOLD}  Single Access Point  →  http://localhost/${RESET}"
-echo -e "  API Vision          →  http://localhost/api/vision/"
-echo -e "  API Audio           →  http://localhost/api/audio/"
-echo -e "  API Reasoning       →  http://localhost/api/reasoning/"
+echo -e "${BOLD}  Single Access Point  →  http://localhost:9090/${RESET}"
+echo -e "  API Vision          →  http://localhost:9090/api/vision/"
+echo -e "  API Audio           →  http://localhost:9090/api/audio/"
+echo -e "  API Reasoning       →  http://localhost:9090/api/reasoning/"
+echo -e "  Frontend (direct)   →  http://localhost:5173/"
 echo ""
 echo -e "${YELLOW}  To stop:   ./start_all.sh --stop${RESET}"
 echo -e "${YELLOW}  To status: ./start_all.sh --status${RESET}"
