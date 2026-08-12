@@ -117,7 +117,7 @@ start_service() {
 # ── 1. pipeline-audio (port 8000) ────────────────────────────
 cd "$REPO_ROOT/pipeline-audio"
 start_service "pipeline-audio" \
-    /home/techpark-11/anaconda3/bin/python3 main.py
+    ./venv/bin/python3 main.py
 
 # ── 2. pipeline-vision (port 8001) ───────────────────────────
 cd "$REPO_ROOT/pipeline-vision"

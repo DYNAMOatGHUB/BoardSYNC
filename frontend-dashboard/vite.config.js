@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     port: 5173,
     open: false,
+    allowedHosts: 'all',
     // ── Dev proxy — mirrors Nginx routing so API paths work without Nginx in dev ──
     proxy: {
       '/api/vision': {
