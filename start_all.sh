@@ -117,7 +117,7 @@ start_service() {
 # ── 1. pipeline-audio (port 8000) ────────────────────────────
 cd "$REPO_ROOT/pipeline-audio"
 start_service "pipeline-audio" \
-    ./venv/bin/python3 main.py
+    ./venv/bin/python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 # ── 2. pipeline-vision (port 8001) ───────────────────────────
 cd "$REPO_ROOT/pipeline-vision"
