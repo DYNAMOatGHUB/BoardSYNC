@@ -80,7 +80,7 @@ if [[ "${1:-}" == "--status" ]]; then
     check_service "pipeline-vision"    "http://localhost:8001/"
     check_service "pipeline-reasoning" "http://localhost:8002/"
     check_service "frontend-dashboard" "http://localhost:5173/"
-    check_service "Nginx (gateway)"    "http://localhost:9090/"
+    check_service "Nginx (gateway)"    "http://localhost:9091/"
     exit 0
 fi
 
@@ -140,7 +140,7 @@ start_service "frontend-dashboard" \
 echo -e "${CYAN}[BoardSYNC] Starting ${BOLD}Nginx${RESET}${CYAN} reverse proxy...${RESET}"
 if nginx -t -c "$REPO_ROOT/nginx.conf" > "$LOG_DIR/nginx.log" 2>&1; then
     nginx -c "$REPO_ROOT/nginx.conf" >> "$LOG_DIR/nginx.log" 2>&1
-    echo -e "  ${GREEN}✓ Nginx started${RESET} (port 80 | log: logs/nginx.log)"
+    echo -e "  ${GREEN}✓ Nginx started${RESET} (port 9091 | log: logs/nginx.log)"
 else
     echo -e "  ${YELLOW}⚠ Nginx config test failed — check logs/nginx.log${RESET}"
     echo -e "  ${YELLOW}  Services are still running on their direct ports.${RESET}"
@@ -171,13 +171,13 @@ check_service "pipeline-audio     :8000"  "http://localhost:8000/"
 check_service "pipeline-vision    :8001"  "http://localhost:8001/"
 check_service "pipeline-reasoning :8002"  "http://localhost:8002/"
 check_service "frontend-dashboard :5173"  "http://localhost:5173/"
-check_service "Nginx gateway      :9090"  "http://localhost:9090/"
+check_service "Nginx gateway      :9091"  "http://localhost:9091/"
 
 echo ""
-echo -e "${BOLD}  Single Access Point  →  http://localhost:9090/${RESET}"
-echo -e "  API Vision          →  http://localhost:9090/api/vision/"
-echo -e "  API Audio           →  http://localhost:9090/api/audio/"
-echo -e "  API Reasoning       →  http://localhost:9090/api/reasoning/"
+echo -e "${BOLD}  Single Access Point  →  http://localhost:9091/${RESET}"
+echo -e "  API Vision          →  http://localhost:9091/api/vision/"
+echo -e "  API Audio           →  http://localhost:9091/api/audio/"
+echo -e "  API Reasoning       →  http://localhost:9091/api/reasoning/"
 echo -e "  Frontend (direct)   →  http://localhost:5173/"
 echo ""
 echo -e "${YELLOW}  To stop:   ./start_all.sh --stop${RESET}"
