@@ -1,5 +1,11 @@
 langgraph
 langchain
+langchain-ollama
+langchain-core
 langchain-google-genai
 pydantic
 python-dotenv
+fastapi
+uvicorn
+httpx
+tenacity

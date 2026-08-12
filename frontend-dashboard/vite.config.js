@@ -5,6 +5,25 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 3000,
-    open: false
-  }
+    open: false,
+    // ── Dev proxy — mirrors Nginx routing so API paths work without Nginx in dev ──
+    proxy: {
+      '/api/vision': {
+        target: 'http://localhost:8001',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/vision/, ''),
+      },
+      '/api/audio': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/audio/, ''),
+      },
+      '/api/reasoning': {
+        target: 'http://localhost:8002',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/reasoning/, ''),
+      },
+    },
+  },
 });
+

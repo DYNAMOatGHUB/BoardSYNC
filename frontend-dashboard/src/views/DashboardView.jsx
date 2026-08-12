@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mockLectures, mockPipelineStatus } from '../data/mockData';
+import { mockLectures } from '../data/mockData';
+import { getVisionHealth } from '../api/visionApi.js';
+import { getAudioHealth } from '../api/audioApi.js';
+import { getReasoningHealth } from '../api/reasoningApi.js';
 import { 
   Video, 
   Award, 
@@ -18,6 +21,24 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'rec
 
 export const DashboardView = () => {
   const navigate = useNavigate();
+
+  const [pipelineHealth, setPipelineHealth] = useState({ vision: null, audio: null, reasoning: null });
+
+  useEffect(() => {
+    const check = async () => {
+      const results = await Promise.allSettled([
+        getVisionHealth(), getAudioHealth(), getReasoningHealth()
+      ]);
+      setPipelineHealth({
+        vision:    results[0].status === 'fulfilled' ? results[0].value : null,
+        audio:     results[1].status === 'fulfilled' ? results[1].value : null,
+        reasoning: results[2].status === 'fulfilled' ? results[2].value : null,
+      });
+    };
+    check();
+    const t = setInterval(check, 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const chartData = [
     { day: 'Mon', score: 82, ssimStates: 24 },
