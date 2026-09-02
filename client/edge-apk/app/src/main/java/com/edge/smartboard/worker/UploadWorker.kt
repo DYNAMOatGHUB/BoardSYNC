@@ -10,6 +10,8 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
+import java.io.File
+import com.edge.smartboard.repository.EdgeRepository
 
 /**
  * WorkManager worker for background ZIP upload with auto-resume.
@@ -17,7 +19,8 @@ import java.util.concurrent.TimeUnit
 @HiltWorker
 class UploadWorker @AssistedInject constructor(
     @Assisted context: Context,
-    @Assisted workerParams: WorkerParameters
+    @Assisted workerParams: WorkerParameters,
+    private val repository: EdgeRepository
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
@@ -57,13 +60,24 @@ class UploadWorker @AssistedInject constructor(
         setForeground(createForegroundInfo(sessionId, 0))
 
         return try {
-            // Simulate upload steps
-            for (progress in 0..100 step 10) {
-                setForeground(createForegroundInfo(sessionId, progress))
-                delay(500L)
+            setForeground(createForegroundInfo(sessionId, 50))
+            
+            val zipFile = File(filePath)
+            if (!zipFile.exists()) {
+                return Result.failure()
             }
-            // TODO: Call repository.uploadSession(zipFile, sessionId, metadata)
-            Result.success()
+
+            // Provide simple metadata to the server
+            val metadataJson = """{"source": "edge_smartboard", "timestamp": "${System.currentTimeMillis()}"}"""
+
+            val uploadResult = repository.uploadSession(zipFile, sessionId, metadataJson)
+            
+            if (uploadResult.isSuccess) {
+                setForeground(createForegroundInfo(sessionId, 100))
+                Result.success()
+            } else {
+                throw Exception(uploadResult.exceptionOrNull()?.message ?: "Upload failed")
+            }
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry()
             else Result.failure()

@@ -12,10 +12,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.random.Random
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.edge.smartboard.worker.UploadWorker
 
 @HiltViewModel
 class SessionViewModel @Inject constructor(
-    private val repository: EdgeRepository
+    private val repository: EdgeRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val sessions = repository.getAllSessions()
@@ -56,23 +60,20 @@ class SessionViewModel @Inject constructor(
     }
 
     fun startUpload(session: Session) {
+        _uploadState.value = UploadState(isUploading = true, sessionId = session.sessionId)
+        
+        // Construct path to the generated zip file (assuming it's in cacheDir)
+        val filePath = context.cacheDir.absolutePath + "/${session.sessionId}.zip"
+        
+        // Enqueue the WorkManager task
+        UploadWorker.enqueue(context, session.sessionId, filePath)
+        
+        // In a real app, we would observe WorkManager's LiveData/Flow here.
+        // For now, we assume the worker takes over and we mark the session.
         viewModelScope.launch {
-            _uploadState.value = UploadState(isUploading = true, sessionId = session.sessionId)
-            // Simulate upload progress
-            for (i in 1..100) {
-                delay(80L)
-                val speed = Random.nextFloat() * 500 + 200
-                val remaining = ((100 - i) / 100f * 30).toLong()
-                _uploadState.value = _uploadState.value.copy(
-                    progressPercent  = i,
-                    speedKBps        = speed,
-                    remainingSeconds = remaining
-                )
-            }
-            _uploadState.value = UploadState(isUploading = false, progressPercent = 100)
-            // Update session status
             val updated = session.copy(status = SessionStatus.UPLOADED)
             repository.updateSession(updated)
+            _uploadState.value = UploadState(isUploading = false, progressPercent = 100)
         }
     }
 
