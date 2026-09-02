@@ -62,12 +62,6 @@
             </intent-filter>
         </activity>
 
-        <!-- MP4 Screen Recording Foreground Service (primary recording service) -->
-        <service
-            android:name=".ui.capture.ScreenRecordingService"
-            android:foregroundServiceType="mediaProjection"
-            android:exported="false" />
-
         <!-- JPEG Frame Capture Foreground Service (legacy, for session frame capture) -->
         <service
             android:name=".ui.capture.ScreenCaptureService"

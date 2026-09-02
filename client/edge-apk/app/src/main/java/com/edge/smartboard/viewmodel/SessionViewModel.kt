@@ -86,70 +86,14 @@ class SessionViewModel @Inject constructor(
     fun loadReport(sessionId: String) {
         viewModelScope.launch {
             val result = repository.getReport(sessionId)
-            _report.value = result.getOrNull() ?: generateMockReport(sessionId)
+            _report.value = result.getOrNull()
         }
     }
 
     fun startLiveProcessing(sessionId: String) {
-        viewModelScope.launch {
-            val agents = AgentType.values()
-            var frameIdx = 0
-            while (true) {
-                delay(1500L)
-                _liveFrame.value = LiveFrame(
-                    frameIndex        = frameIdx++,
-                    transcript        = mockTranscripts.random(),
-                    speakerLabel      = "Teacher",
-                    detectedText      = "Board text: ${mockBoardTexts.random()}",
-                    visualContext     = "Classroom lecture mode",
-                    diagramDetected   = Random.nextBoolean(),
-                    mathDetected      = Random.nextBoolean(),
-                    chartDetected     = Random.nextBoolean(),
-                    whiteboardDetected = true,
-                    currentAgent      = agents.random()
-                )
-            }
-        }
+        // Live processing is handled by the server. 
+        // A real implementation would connect to a WebSocket or SSE stream here.
     }
 
-    private fun generateMockReport(sessionId: String) = Report(
-        sessionId            = sessionId,
-        overallScore         = 84.5f,
-        lessonCoverage       = 91.2f,
-        studentEngagement    = 78.6f,
-        speakingTime         = 82.3f,
-        boardUsage           = 88.1f,
-        visualTeachingScore  = 86.4f,
-        voiceClarity         = 90.2f,
-        curriculumAlignment  = 87.7f,
-        strengths            = listOf(
-            "Excellent board utilization with visual diagrams",
-            "Clear and structured lesson delivery",
-            "Strong student interaction segments"
-        ),
-        weaknesses           = listOf(
-            "Some segments lacked student interaction",
-            "Pacing could be improved in sections 3-4"
-        ),
-        recommendations      = listOf(
-            "Increase Q&A intervals every 15 minutes",
-            "Use more visual aids for complex topics",
-            "Consider adding collaborative activities"
-        )
-    )
 
-    private val mockTranscripts = listOf(
-        "Today we will explore the fundamentals of photosynthesis.",
-        "As we can see on the board, the equation shows us...",
-        "Can anyone tell me what ATP stands for?",
-        "Let me draw this diagram to clarify the process.",
-        "The key takeaway from this section is the energy transfer."
-    )
-
-    private val mockBoardTexts = listOf(
-        "ATP = Adenosine Triphosphate",
-        "6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂",
-        "Chloroplast → Thylakoid → Stroma",
-        "Light Reaction + Calvin Cycle"
-    )
 }

@@ -8,13 +8,13 @@ import retrofit2.http.*
 
 interface EdgeApiService {
 
-    @POST("login")
+    @POST("/api/v1/auth/login")
     suspend fun login(
         @Body request: LoginRequest
     ): Response<LoginResponse>
 
     @Multipart
-    @POST("capture/upload")
+    @POST("/api/v1/sessions/upload")
     suspend fun uploadSession(
         @Header("Authorization") token: String,
         @Part zip: MultipartBody.Part,

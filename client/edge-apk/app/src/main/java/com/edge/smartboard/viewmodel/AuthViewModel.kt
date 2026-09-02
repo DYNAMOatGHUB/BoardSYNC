@@ -45,30 +45,11 @@ class AuthViewModel @Inject constructor(
             val result = repository.login(email, password)
             _authState.value = result.fold(
                 onSuccess  = { AuthState.Success(it) },
-                onFailure  = { AuthState.Error(it.message ?: "Unable to reach server. Use Demo Mode to explore the app.") }
+                onFailure  = { AuthState.Error(it.message ?: "Unable to reach server.") }
             )
         }
     }
 
-    /** Logs in offline using mock data — no backend required. */
-    fun demoLogin() {
-        viewModelScope.launch {
-            _authState.value = AuthState.Loading
-            val mockResponse = LoginResponse(
-                access_token = "demo_token_offline",
-                token_type   = "bearer",
-                user = UserInfo(
-                    id     = "demo-001",
-                    name   = "Dr. Demo Teacher",
-                    email  = "demo@edge.school",
-                    school = "Edge Academy",
-                    role   = "teacher"
-                )
-            )
-            repository.saveToken(mockResponse.access_token)
-            _authState.value = AuthState.Success(mockResponse)
-        }
-    }
 
     fun logout() {
         viewModelScope.launch {

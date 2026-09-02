@@ -154,13 +154,13 @@ fun LoginScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor   = primary,
                             unfocusedBorderColor = outline,
-                            focusedTextColor     = onBg,
-                            unfocusedTextColor   = onBg,
+                            focusedTextColor     = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
                             cursorColor          = primary
                         )
                     )
                     Text(
-                        "Tap 💾 to save. Leave empty to use Demo Mode.",
+                        "Tap 💾 to save your server URL.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -296,52 +296,7 @@ fun LoginScreen(
                         }
                     }
 
-                    // Divider
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                        Text(
-                            "  or  ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                    }
 
-                    // Demo Mode
-                    OutlinedButton(
-                        onClick = { viewModel.demoLogin() },
-                        enabled = authState !is AuthState.Loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.PlayCircle,
-                                null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "DEMO MODE",
-                                color = MaterialTheme.colorScheme.secondary,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "(No server needed)",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
                 }
             }
 
@@ -397,8 +352,8 @@ fun CleanTextField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor   = primary,
             unfocusedBorderColor = outline,
-            focusedTextColor     = onBg,
-            unfocusedTextColor   = onBg,
+            focusedTextColor     = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
             cursorColor          = primary
         )
     )

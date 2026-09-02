@@ -40,11 +40,13 @@ class EdgeRepository @Inject constructor(
                 val body = response.body()!!
                 saveToken(body.access_token)
                 Result.success(body)
+            } else if (response.code() == 401) {
+                Result.failure(Exception("Invalid Credentials"))
             } else {
-                Result.failure(Exception("Login failed: ${response.code()}"))
+                Result.failure(Exception("Network Error: ${response.code()}"))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception("Network Error: Unable to connect"))
         }
     }
 

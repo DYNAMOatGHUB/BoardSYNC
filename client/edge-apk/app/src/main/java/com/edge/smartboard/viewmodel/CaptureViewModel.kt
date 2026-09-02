@@ -7,7 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.edge.smartboard.models.RecordingState
 import com.edge.smartboard.repository.EdgeRepository
-import com.edge.smartboard.ui.capture.ScreenRecordingService
+import com.edge.smartboard.ui.capture.ScreenCaptureService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -47,7 +47,7 @@ class CaptureViewModel @Inject constructor(
             Log.e(TAG, "startRecording() called without projection data")
             return
         }
-        val intent = Intent(appContext, ScreenRecordingService::class.java).apply {
+        val intent = Intent(appContext, ScreenCaptureService::class.java).apply {
             putExtra("resultCode", projectionResultCode)
             putExtra("data", data)
         }
@@ -62,8 +62,8 @@ class CaptureViewModel @Inject constructor(
         pollingJob?.cancel()
 
         // Send ACTION_STOP so the service stops gracefully (calls stopRecordingAndSelf)
-        val stopIntent = Intent(appContext, ScreenRecordingService::class.java).apply {
-            action = ScreenRecordingService.ACTION_STOP
+        val stopIntent = Intent(appContext, ScreenCaptureService::class.java).apply {
+            action = ScreenCaptureService.ACTION_STOP
         }
         appContext.startService(stopIntent)
 
@@ -71,14 +71,14 @@ class CaptureViewModel @Inject constructor(
         viewModelScope.launch {
             // Wait up to 2 seconds for the service to stop
             var waited = 0
-            while (ScreenRecordingService.isRunning && waited < 2000) {
+            while (ScreenCaptureService.isRunning && waited < 2000) {
                 delay(100L)
                 waited += 100
             }
 
-            val savedPath     = ScreenRecordingService.savedFilePath
-            val duration      = ScreenRecordingService.durationSeconds
-            val size          = ScreenRecordingService.fileSizeBytes
+            val savedPath     = ScreenCaptureService.savedFilePath
+            val duration      = ScreenCaptureService.durationSeconds
+            val size          = ScreenCaptureService.fileSizeBytes
 
             Log.d(TAG, "After stop: path=$savedPath, duration=$duration, size=$size")
 
@@ -98,22 +98,22 @@ class CaptureViewModel @Inject constructor(
         pollingJob = viewModelScope.launch {
             while (true) {
                 delay(500L)
-                if (!ScreenRecordingService.isRunning) {
+                if (!ScreenCaptureService.isRunning) {
                     // Service stopped externally (e.g. notification button)
                     Log.d(TAG, "Service stopped externally — reading final state")
                     delay(300L) // brief wait for file flush
                     _recordingState.value = _recordingState.value.copy(
                         isRecording     = false,
                         isPaused        = false,
-                        savedFilePath   = ScreenRecordingService.savedFilePath,
-                        durationSeconds = ScreenRecordingService.durationSeconds,
-                        fileSizeBytes   = ScreenRecordingService.fileSizeBytes
+                        savedFilePath   = ScreenCaptureService.savedFilePath,
+                        durationSeconds = ScreenCaptureService.durationSeconds,
+                        fileSizeBytes   = ScreenCaptureService.fileSizeBytes
                     )
                     break
                 }
                 _recordingState.value = _recordingState.value.copy(
-                    durationSeconds  = ScreenRecordingService.durationSeconds,
-                    fileSizeBytes    = ScreenRecordingService.fileSizeBytes
+                    durationSeconds  = ScreenCaptureService.durationSeconds,
+                    fileSizeBytes    = ScreenCaptureService.fileSizeBytes
                 )
             }
         }
@@ -122,9 +122,9 @@ class CaptureViewModel @Inject constructor(
     // ── Reset after viewing saved file ───────────────────────────
     fun resetSavedFile() {
         _recordingState.value = RecordingState()
-        ScreenRecordingService.savedFilePath    = null
-        ScreenRecordingService.durationSeconds  = 0L
-        ScreenRecordingService.fileSizeBytes    = 0L
+        ScreenCaptureService.savedFilePath    = null
+        ScreenCaptureService.durationSeconds  = 0L
+        ScreenCaptureService.fileSizeBytes    = 0L
         // Reset the projection data so user must re-grant on next start
         projectionData       = null
         projectionResultCode = 0

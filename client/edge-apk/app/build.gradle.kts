@@ -112,4 +112,7 @@ dependencies {
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+
+    // OpenCV
+    implementation("com.quickbirdstudios:opencv:4.5.3.0")
 }
