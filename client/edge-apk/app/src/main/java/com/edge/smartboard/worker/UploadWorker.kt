@@ -52,9 +52,9 @@ class UploadWorker @AssistedInject constructor(
         }
     }
 
-    override suspend fun doWork(): Result {
-        val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
-        val filePath  = inputData.getString(KEY_FILE_PATH)  ?: return Result.failure()
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
+        val sessionId = inputData.getString(KEY_SESSION_ID) ?: return androidx.work.ListenableWorker.Result.failure()
+        val filePath  = inputData.getString(KEY_FILE_PATH)  ?: return androidx.work.ListenableWorker.Result.failure()
 
         createNotificationChannel()
         setForeground(createForegroundInfo(sessionId, 0))
@@ -64,7 +64,7 @@ class UploadWorker @AssistedInject constructor(
             
             val zipFile = File(filePath)
             if (!zipFile.exists()) {
-                return Result.failure()
+                return androidx.work.ListenableWorker.Result.failure()
             }
 
             // Provide simple metadata to the server
@@ -74,13 +74,13 @@ class UploadWorker @AssistedInject constructor(
             
             if (uploadResult.isSuccess) {
                 setForeground(createForegroundInfo(sessionId, 100))
-                Result.success()
+                androidx.work.ListenableWorker.Result.success()
             } else {
                 throw Exception(uploadResult.exceptionOrNull()?.message ?: "Upload failed")
             }
         } catch (e: Exception) {
-            if (runAttemptCount < 3) Result.retry()
-            else Result.failure()
+            if (runAttemptCount < 3) androidx.work.ListenableWorker.Result.retry()
+            else androidx.work.ListenableWorker.Result.failure()
         }
     }
 
