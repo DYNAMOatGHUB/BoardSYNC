@@ -10,8 +10,8 @@ __pycache__/
 *.mkv
 
 # Ignore Generated Pipeline Outputs
-/pipeline-vision/test-frames/
-/pipeline-vision/smartboard_context.md
+/server/pipeline-vision/test-frames/
+/server/pipeline-vision/smartboard_context.md
 
 # Ignore HuggingFace model cache
 .cache/

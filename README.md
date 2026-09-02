@@ -26,12 +26,14 @@ BoardSYNC is a modular multi-pipeline system running on a computation server wit
 ```
 BoardSYNC/
 │
-├── frontend-dashboard/     ✅ ACTIVE  — Web dashboard, path router, board OCR & faculty reports
-├── pipeline-vision/        ✅ ACTIVE  — Smartboard frame extraction + VLM transcription
-├── pipeline-audio/         ✅ ACTIVE  — Audio normalization, VAD, diarization, Whisper ASR
-├── edge-apk/               ✅ ACTIVE  — Android app for on-device lecture capture
-├── pipeline-reasoning/     ⚡ READY   — Evaluation engine, scoring, report generation
-└── backend-core/           🔜 PLANNED — API server, database, auth
+├── server/
+│   ├── frontend-dashboard/     ✅ ACTIVE  — Web dashboard, path router, board OCR & faculty reports
+│   ├── pipeline-vision/        ✅ ACTIVE  — Smartboard frame extraction + VLM transcription
+│   ├── pipeline-audio/         ✅ ACTIVE  — Audio normalization, VAD, diarization, Whisper ASR
+│   ├── pipeline-reasoning/     ⚡ READY   — Evaluation engine, scoring, report generation
+│   └── backend-core/           🔜 PLANNED — API server, database, auth
+└── client/
+    └── edge-apk/               ✅ ACTIVE  — Android app for on-device lecture capture
 ```
 
 ---
@@ -68,7 +70,7 @@ A modern, glassmorphic Web Dashboard built for institutions, HoDs, faculty self-
 
 ```bash
 # From repository root, navigate to frontend-dashboard
-cd frontend-dashboard
+cd server/frontend-dashboard
 
 # Install dependencies
 npm install
@@ -107,7 +109,7 @@ Processes lecture video to extract and transcribe every unique board state.
 
 ```bash
 # From the pipeline-vision directory
-cd pipeline-vision
+cd server/pipeline-vision
 
 # Activate venv
 .\venv\Scripts\activate        # Windows
