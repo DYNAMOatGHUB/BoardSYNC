@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.edge.smartboard.models.*
 import com.edge.smartboard.repository.EdgeRepository
-import com.edge.smartboard.ui.capture.ScreenRecordingService
+import com.edge.smartboard.ui.capture.ScreenCaptureService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,7 +64,7 @@ class DashboardViewModel @Inject constructor(
 
             // Read real screen recording status from the service singleton
             _dashboardState.value = _dashboardState.value.copy(
-                screenCaptureActive = ScreenRecordingService.isRunning,
+                screenCaptureActive = ScreenCaptureService.isRunning,
                 networkHealthMs     = Random.nextLong(10, 80),
                 gpuStatus           = Random.nextFloat() * 0.8f
             )
