@@ -451,31 +451,44 @@ def analyze_frames(frames_dir, output_file):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="BoardSync Vision Pipeline — GPU Accelerated")
-    parser.add_argument("--video", type=str, default="../2026-07-02-09-04-38 - Trim1.mp4", help="Path to input video")
+    parser.add_argument("--video", type=str, default=None, help="Path to input video")
     parser.add_argument("--frames-dir", type=str, default="./test-frames", help="Directory to save extracted frames")
     parser.add_argument("--output", type=str, default="smartboard_context.md", help="Output markdown file")
-    
+    parser.add_argument("--frames-only", action="store_true",
+                        help="Skip extraction and analyse the .jpg frames already in --frames-dir "
+                             "(used for Android uploads, which send frames instead of a video)")
+    parser.add_argument("--motion-threshold", type=float, default=0.98)
+    parser.add_argument("--change-threshold", type=float, default=0.95)
+
     args = parser.parse_args()
-    
+
     pipeline_start = time.time()
-    
+
     print_banner()
-    
-    # Verify video exists
-    if not os.path.exists(args.video):
-        print(f"  ❌ Video file not found: {args.video}")
-        print(f"     Absolute path: {os.path.abspath(args.video)}")
-        exit(1)
-    
-    # Run Step 1: Stable-state frame extraction
-    frame_count = extract_frames(args.video, args.frames_dir)
-    
+
+    if args.frames_only:
+        frame_count = len(glob.glob(os.path.join(args.frames_dir, "*.jpg")))
+        print(f"  🖼️  Frames-only mode: {frame_count} frames in {os.path.abspath(args.frames_dir)}")
+    else:
+        if not args.video or not os.path.exists(args.video):
+            print(f"  ❌ Video file not found: {args.video}")
+            if args.video:
+                print(f"     Absolute path: {os.path.abspath(args.video)}")
+            print("     Pass --video <file.mp4>, or --frames-only with --frames-dir.")
+            exit(1)
+
+        # Run Step 1: Stable-state frame extraction
+        frame_count = extract_frames(args.video, args.frames_dir,
+                                     motion_threshold=args.motion_threshold,
+                                     change_threshold=args.change_threshold)
+
     # Run Step 2: VLM analysis
     if frame_count and frame_count > 0:
         analyze_frames(args.frames_dir, args.output)
     else:
-        print("\n  ⚠️  No frames extracted — skipping VLM analysis.")
-    
+        print("\n  ⚠️  No frames to analyse — skipping VLM analysis.")
+        exit(2)
+
     # Final summary
     total_time = time.time() - pipeline_start
     print_separator("PIPELINE COMPLETE")

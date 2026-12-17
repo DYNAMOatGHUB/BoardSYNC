@@ -88,7 +88,6 @@ def _fetch_audio_output(audio_job_id: str) -> str:
             f"Is the service running? Error: {exc}"
         )
     except httpx.HTTPStatusError as exc:
-        # pipeline-audio uses a different endpoint; if 404, fall back to ingest result stored locally
         if exc.response.status_code == 404:
             raise ValueError(
                 f"pipeline-audio job '{audio_job_id}' not found at {url}. "
@@ -100,8 +99,20 @@ def _fetch_audio_output(audio_job_id: str) -> str:
 
     data = response.json()
 
-    # pipeline-audio's response wraps the transcript in pipeline_output
-    pipeline_output = data.get("pipeline_output", data)
+    # pipeline-audio runs jobs in the background: only a COMPLETE job has a transcript.
+    status = data.get("status")
+    if status == "FAILED":
+        raise ValueError(
+            f"pipeline-audio job '{audio_job_id}' FAILED: {data.get('error', 'unknown error')}"
+        )
+    if status != "COMPLETE":
+        raise ValueError(
+            f"pipeline-audio job '{audio_job_id}' is not complete yet (status: {status}, "
+            f"stage: {data.get('stage', 'unknown')}). Wait for it to finish, then retry."
+        )
+
+    # The transcript is inside pipeline_output
+    pipeline_output = data.get("pipeline_output") or {}
     transcript_md = pipeline_output.get("tagged_transcript_markdown", "")
 
     if not transcript_md:

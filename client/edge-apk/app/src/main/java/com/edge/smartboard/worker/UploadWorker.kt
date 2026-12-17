@@ -40,12 +40,9 @@ class UploadWorker @AssistedInject constructor(
                 KEY_FILE_PATH  to filePath
             )
 
-            val jitterSeconds = kotlin.random.Random.nextLong(0, 180)
-
             val request = OneTimeWorkRequestBuilder<UploadWorker>()
                 .setInputData(data)
                 .setConstraints(constraints)
-                .setInitialDelay(jitterSeconds, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag("upload_$sessionId")
                 .build()

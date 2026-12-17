@@ -101,8 +101,12 @@ class TeacherAnalysisViewModel @Inject constructor(
     }
 
     // ── Select teacher ─────────────────────────────────────
+    // Sample recordings are generated once per teacher. They used to be regenerated with new
+    // random scores on every tap, so the same teacher showed different numbers each time.
+    private val sampleRecordings = mutableMapOf<String, List<RecordingEntry>>()
+
     fun selectTeacher(teacher: TeacherProfile) {
-        val recordings = generateMockRecordings(teacher)
+        val recordings = sampleRecordings.getOrPut(teacher.id) { generateMockRecordings(teacher) }
         val report = generateReport(teacher, recordings)
         _uiState.value = _uiState.value.copy(
             selectedTeacher = teacher,
@@ -156,59 +160,42 @@ class TeacherAnalysisViewModel @Inject constructor(
                     fileSizeBytes = processed.fileSizeBytes
                 )
 
-                // Simulate upload progress 60→90
-                for (p in 60..90 step 5) {
-                    delay(300L)
-                    _uiState.value = _uiState.value.copy(uploadProgress = p)
+                // A failed upload used to be shown as a scored recording anyway.
+                if (result.isFailure) {
+                    throw Exception(result.exceptionOrNull()?.message ?: "server rejected the upload")
                 }
+                val sessionId = result.getOrNull()?.sessionId ?: "R-${System.currentTimeMillis()}"
 
-                // Step 3 — Trigger analysis stage
-                _uiState.value = _uiState.value.copy(
-                    isUploading    = false,
-                    uploadProgress = 90,
-                    isAnalyzing    = true,
-                    analysisStage  = "Running AI analysis…"
-                )
+                // The real score is produced on the server a few minutes later (Reports tab),
+                // so no made-up score or fake progress animation is shown here.
+                _uiState.value = _uiState.value.copy(uploadProgress = 100, analysisStage = "Uploaded")
 
-                val stages = listOf(
-                    "Grading lesson content…" to 93,
-                    "Analysing audio clarity…" to 96,
-                    "Generating report…"       to 100
-                )
-                for ((stage, pct) in stages) {
-                    delay(700L)
-                    _uiState.value = _uiState.value.copy(analysisProgress = pct, analysisStage = stage)
-                }
-
-                // Step 4 — Finalise teacher profile
-                val serverScore  = result.getOrNull()?.let { Random.nextFloat() * 15f + 75f }
-                                   ?: (Random.nextFloat() * 15f + 70f)
                 val newCount     = teacher.uploadCount + 1
                 val newLevel     = analysisLevelFor(newCount)
                 val updatedTeacher = teacher.copy(
                     uploadCount    = newCount,
-                    avgScore       = (teacher.avgScore * teacher.uploadCount + serverScore) / newCount,
                     lastUploadDate = System.currentTimeMillis(),
                     analysisLevel  = newLevel
                 )
 
                 val newEntry = RecordingEntry(
-                    id               = result.getOrNull()?.sessionId ?: "R-${System.currentTimeMillis()}",
+                    id               = sessionId,
                     teacherId        = teacher.id,
                     filename         = videoFile.name,
                     durationSeconds  = processed.durationMs / 1000,
                     fileSizeBytes    = processed.fileSizeBytes,
                     uploadedAt       = System.currentTimeMillis(),
-                    score            = serverScore,
+                    score            = 0f,
                     analysisLevel    = newLevel,
-                    engagementScore  = Random.nextFloat() * 20f + 70f,
-                    clarityScore     = Random.nextFloat() * 20f + 72f,
-                    boardUsageScore  = Random.nextFloat() * 25f + 65f,
-                    transcript       = mockTranscripts.random()
+                    engagementScore  = 0f,
+                    clarityScore     = 0f,
+                    boardUsageScore  = 0f,
+                    transcript       = "Uploaded as $sessionId. The server is analysing it; the report appears in the Reports tab when it is done." 
                 )
 
                 val updatedTeachers  = _uiState.value.teachers.map { if (it.id == teacher.id) updatedTeacher else it }
                 val updatedRecordings = listOf(newEntry) + _uiState.value.recordings
+                sampleRecordings[teacher.id] = updatedRecordings
 
                 _uiState.value = _uiState.value.copy(
                     teachers        = updatedTeachers,

@@ -17,21 +17,11 @@ export async function getAudioHealth() {
 }
 
 /**
- * POST /api/v1/ingest — Upload a .wav or .zip file and run the audio pipeline.
+ * POST /api/v1/ingest — Upload an audio file (.wav/.mp3/.m4a/.zip). Returns at once with a job_id;
+ * the transcription runs in the background (a 1-hour lecture takes ~4 minutes on the GPU).
  *
- * @param {File} audioFile  - The .wav or .zip file to upload
- * @returns {{
- *   status: string,
- *   pipeline_output: {
- *     original_file: string,
- *     pipeline_status: string,
- *     whisper_status: string,
- *     processing_time_seconds: number,
- *     tagged_transcript_json: Array,
- *     tagged_transcript_markdown: string,
- *     saved_md_file: string
- *   }
- * }}
+ * @param {File} audioFile
+ * @returns {{ status: string, job_id: string, poll_url: string, message: string }}
  */
 export async function uploadAudioForProcessing(audioFile) {
   const formData = new FormData();
@@ -40,5 +30,35 @@ export async function uploadAudioForProcessing(audioFile) {
   return apiFetch(`${BASE}/api/v1/ingest`, {
     method: 'POST',
     body: formData,
+  });
+}
+
+/**
+ * GET /api/v1/status/{job_id} — Poll an audio job.
+ * When status is COMPLETE, `pipeline_output` holds tagged_transcript_markdown, tagged_transcript_json, etc.
+ */
+export async function getAudioJob(jobId) {
+  return apiFetch(`${BASE}/api/v1/status/${jobId}`);
+}
+
+/**
+ * Poll an audio job until COMPLETE or FAILED.
+ * @returns {Promise<Object>} the final job object
+ */
+export function pollAudioJob(jobId, onUpdate, intervalMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const interval = setInterval(async () => {
+      try {
+        const job = await getAudioJob(jobId);
+        onUpdate(job);
+        if (job.status === 'COMPLETE' || job.status === 'FAILED') {
+          clearInterval(interval);
+          resolve(job);
+        }
+      } catch (err) {
+        clearInterval(interval);
+        reject(err);
+      }
+    }, intervalMs);
   });
 }

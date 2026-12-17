@@ -1,0 +1,13 @@
+# pipeline-audio — install into pipeline-audio/venv
+# System dependency: ffmpeg (sudo apt install ffmpeg)
+fastapi
+uvicorn
+python-multipart
+pydub
+scipy
+numpy
+torch
+silero-vad
+faster-whisper
+# Optional, only for speaker diarisation (diarizer_processor.py, needs HUGGINGFACE_TOKEN):
+# pyannote.audio

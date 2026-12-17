@@ -36,11 +36,13 @@ export const ReportsView = () => {
   const [evalError, setEvalError]     = useState(null);
 
   const visionJobId = sessionStorage.getItem('lastVisionJobId');
-  const hasJobs     = !!visionJobId;
+  const audioJobId  = sessionStorage.getItem('lastAudioJobId');
+  const hasJobs     = !!visionJobId && !!audioJobId;
 
   const handleGenerate = async () => {
     if (!facultyName.trim() || !subject.trim()) { setEvalError('Please enter Faculty Name and Subject.'); return; }
     if (!visionJobId) { setEvalError('No vision job found. Go to Process Lecture and run the vision pipeline first.'); return; }
+    if (!audioJobId)  { setEvalError('No audio job found. Go to Process Lecture and run the audio pipeline first.'); return; }
 
     setEvaluating(true); setEvalError(null);
     setEvalState({ status: 'QUEUED', stage: 'Submitting evaluation request…', report: null });
@@ -51,7 +53,7 @@ export const ReportsView = () => {
         faculty_name:    facultyName.trim(),
         subject:         subject.trim(),
         vision_job_id:   visionJobId,
-        audio_job_id:    sessionStorage.getItem('lastAudioFile') || '',
+        audio_job_id:    audioJobId,
         syllabus_topics: syllabusList,
       });
       await pollEvaluation(eval_id, (ev) => setEvalState(ev), 5000);
@@ -80,7 +82,7 @@ export const ReportsView = () => {
           </div>
           {hasJobs && (
             <span className="badge badge-emerald">
-              <span className="pulse-dot"/> Vision Job Ready
+              <span className="pulse-dot"/> Vision + Audio Jobs Ready
             </span>
           )}
         </div>

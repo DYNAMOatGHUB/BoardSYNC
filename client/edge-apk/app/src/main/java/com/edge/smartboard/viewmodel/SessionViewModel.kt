@@ -33,6 +33,10 @@ class SessionViewModel @Inject constructor(
     private val _report = MutableStateFlow<Report?>(null)
     val report: StateFlow<Report?> = _report.asStateFlow()
 
+    /** Why there is no report (no reports yet, not ready, offline). null while loading or when a report is shown. */
+    private val _reportMessage = MutableStateFlow<String?>(null)
+    val reportMessage: StateFlow<String?> = _reportMessage.asStateFlow()
+
     private val _liveFrame = MutableStateFlow<LiveFrame?>(null)
     val liveFrame: StateFlow<LiveFrame?> = _liveFrame.asStateFlow()
 
@@ -62,17 +66,23 @@ class SessionViewModel @Inject constructor(
     fun startUpload(session: Session) {
         _uploadState.value = UploadState(isUploading = true, sessionId = session.sessionId)
         
-        // Construct path to the generated zip file (assuming it's in cacheDir)
-        val filePath = context.cacheDir.absolutePath + "/${session.sessionId}.zip"
-        
-        // Enqueue the WorkManager task
-        UploadWorker.enqueue(context, session.sessionId, filePath)
-        
-        // In a real app, we would observe WorkManager's LiveData/Flow here.
-        // For now, we assume the worker takes over and we mark the session.
+        // ScreenCaptureService writes its zip to getExternalFilesDir(null); older builds used cacheDir.
+        val candidates = listOfNotNull(
+            context.getExternalFilesDir(null)?.let { java.io.File(it, "${session.sessionId}.zip") },
+            java.io.File(context.cacheDir, "${session.sessionId}.zip")
+        )
+        val zip = candidates.firstOrNull { it.exists() }
+
         viewModelScope.launch {
-            val updated = session.copy(status = SessionStatus.UPLOADED)
-            repository.updateSession(updated)
+            if (zip == null) {
+                // Nothing to send: don't pretend the upload happened.
+                repository.updateSession(session.copy(status = SessionStatus.FAILED))
+                _uploadState.value = UploadState(isUploading = false, progressPercent = 0)
+                return@launch
+            }
+            UploadWorker.enqueue(context, session.sessionId, zip.absolutePath)
+            // The worker uploads in the background (with retries); the server then runs the pipeline.
+            repository.updateSession(session.copy(status = SessionStatus.UPLOADING))
             _uploadState.value = UploadState(isUploading = false, progressPercent = 100)
         }
     }
@@ -85,14 +95,40 @@ class SessionViewModel @Inject constructor(
 
     fun loadReport(sessionId: String) {
         viewModelScope.launch {
-            val result = repository.getReport(sessionId)
-            _report.value = result.getOrNull()
+            _report.value = null
+            _reportMessage.value = null   // shows the spinner
+
+            if (sessionId.isBlank() || sessionId == "all") {
+                // Reports tab: show the newest report the server has
+                val result = repository.getReports()
+                val latest = result.getOrNull()?.lastOrNull()
+                _report.value = latest
+                _reportMessage.value = when {
+                    latest != null   -> null
+                    result.isSuccess -> "No reports yet. Record a session; its report appears here once the server has analysed it."
+                    else             -> "Can't reach the server (${result.exceptionOrNull()?.message ?: "unknown error"}). Check the server address in Settings."
+                }
+            } else {
+                val result = repository.getReport(sessionId)
+                _report.value = result.getOrNull()
+                if (result.isFailure) {
+                    _reportMessage.value = "No report for $sessionId yet. The server may still be analysing it; try again in a few minutes."
+                }
+            }
         }
     }
 
+    private var liveJob: kotlinx.coroutines.Job? = null
+
+    /** Polls the server for the latest board text / speech of this session while the screen is open. */
     fun startLiveProcessing(sessionId: String) {
-        // Live processing is handled by the server. 
-        // A real implementation would connect to a WebSocket or SSE stream here.
+        liveJob?.cancel()
+        liveJob = viewModelScope.launch {
+            while (true) {
+                repository.getLiveFrame(sessionId).getOrNull()?.let { _liveFrame.value = it }
+                delay(3000L)
+            }
+        }
     }
 
 

@@ -119,6 +119,18 @@ class EdgeRepository @Inject constructor(
         }
     }
 
+    suspend fun getLiveFrame(sessionId: String): Result<LiveFrame> {
+        return try {
+            val token = "Bearer ${getToken()}"
+            val response = api.getLiveFrame(token, sessionId)
+            val body = response.body()
+            if (response.isSuccessful && body != null) Result.success(body)
+            else Result.failure(Exception("Live frame fetch failed: ${response.code()}"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun getReports(): Result<List<Report>> {
         return try {
             val token = "Bearer ${getToken()}"

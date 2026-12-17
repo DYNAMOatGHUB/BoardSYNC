@@ -19,7 +19,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "BASE_URL", "\"http://192.168.1.28:8100/\"")
+        // Default server for a fresh install. Users can change it on the login / settings screen.
+        // Override at build time:  ./gradlew assembleDebug -PedgeServerUrl=http://10.0.0.5:8000/
+        val edgeServerUrl = (project.findProperty("edgeServerUrl") as String?) ?: "http://192.168.1.28:8000/"
+        buildConfigField("String", "BASE_URL", "\"$edgeServerUrl\"")
     }
 
     buildTypes {

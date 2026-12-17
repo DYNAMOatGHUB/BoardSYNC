@@ -65,6 +65,15 @@ fun NotificationsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (notifications.isEmpty()) {
+                item {
+                    Text(
+                        "No notifications yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             items(notifications) { notif ->
                 NotificationCard(notif)
             }

@@ -2,55 +2,40 @@
 
 > **Status: Active ✅**
 
-The web dashboard for students, educators, HoDs, and administrators to view live classroom streams, inspect SSIM stable-state smartboard transcriptions with LaTeX equations, review objective faculty performance reports, monitor AI pipelines, and ask questions to the RAG AI Tutor.
+The web dashboard for running the BoardSYNC pipelines on a lecture and reading the results:
+smartboard transcriptions (with LaTeX), speech transcripts and the faculty evaluation report.
 
 ---
 
-## Navigation Paths & Routes
+## Pages
 
-- `/dashboard` — Overview metrics, active classroom edge video stream, recent lecture evaluations, and weekly teaching score trends.
-- `/lectures` — Smartboard OCR inspector, timestamped SSIM frame timeline (`02m_15s`, `06m_03s`), KaTeX LaTeX equation rendering, and synchronized Whisper audio transcriptions.
-- `/reports` — Objective faculty evaluation scorecards (87/100), curriculum topic coverage matrix, teaching pace analysis, and HoD executive summary.
-- `/pipelines` — Real-time monitor for `pipeline-vision`, `pipeline-audio`, `pipeline-reasoning`, and `edge-apk` camera nodes, with live `.mp4` video uploader.
-- `/qa` — Interactive AI Tutor & RAG Assistant for querying lecture board math and concept notes.
-- `/settings` — SSIM motion & change thresholds configuration, GPU VRAM allocation, and Edge APK device pairing.
+- `/dashboard` — Health of pipeline-vision, pipeline-audio and pipeline-reasoning, and recent vision jobs.
+- `/process` — Upload a lecture video (.mp4) for the vision pipeline and its audio (.wav/.mp3/.zip) for the audio pipeline. Both run as background jobs; the page polls them and shows the board transcription and the transcript.
+- `/reports` — Enter faculty name, subject and syllabus topics, then run the 7-agent evaluation on the last vision + audio jobs and read the report.
+- `/pipelines` — Pipeline monitor with health, ports and a direct video uploader.
+
+The dashboard calls the pipelines through `/api/vision`, `/api/audio` and `/api/reasoning`.
+Nginx (port 9100) routes these in production; the Vite dev server proxies them the same way.
 
 ---
 
 ## Getting Started
 
-### Installation
-
 ```bash
-# Navigate to frontend-dashboard
-cd frontend-dashboard
-
-# Install dependencies
+cd server/frontend-dashboard
 npm install
+npm run dev        # http://localhost:9101
+npm run build      # production bundle in dist/
 ```
 
-### Running Locally
-
-```bash
-# Start development server
-npm run dev
-```
-
-Visit `http://localhost:3000` to interact with the dashboard.
-
-### Build Production Bundle
-
-```bash
-# Build for production
-npm run build
-```
+Normally you start it together with everything else via `server/start_all.sh`
+and open the gateway at `http://localhost:9100/`.
 
 ---
 
 ## Built With
 
-- **React 18** + **Vite**
-- **React Router DOM v6** (Path navigation & routing)
-- **Recharts** (Faculty evaluation analytics & topic breakdown)
-- **KaTeX** (Mathematical LaTeX equation rendering)
+- **React 18** + **Vite 5**
+- **React Router DOM v6**
+- **KaTeX** (LaTeX rendering)
 - **Lucide Icons**

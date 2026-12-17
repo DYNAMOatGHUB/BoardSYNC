@@ -7,7 +7,7 @@ import androidx.compose.runtime.*
 enum class ThemeMode { DARK, LIGHT, AUTO }
 
 /** Holds the mutable theme state and exposes helpers. */
-class ThemeManager(initialMode: ThemeMode = ThemeMode.LIGHT) {
+class ThemeManager(initialMode: ThemeMode = ThemeMode.DARK) {
     var mode by mutableStateOf(initialMode)
 }
 

@@ -40,7 +40,9 @@ object AppModule {
         @ApplicationContext context: Context
     ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            // BODY logging copied every uploaded video/zip into memory and the log, which froze
+            // the app and could crash it on large recordings. Headers are enough for debugging.
+            level = HttpLoggingInterceptor.Level.HEADERS
         }
 
         // Dynamic base-URL interceptor: reads the saved server URL from DataStore

@@ -50,6 +50,9 @@ fun DashboardScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // The app-level Scaffold already handles the system bars; applying them here too
+        // left an empty gap above the bottom navigation bar.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             DashboardTopBar(
                 schoolName  = dashState.schoolName,
@@ -271,7 +274,9 @@ fun GpuCard(gpuPercent: Float) {
 
 @Composable
 fun NetworkCard(latencyMs: Long) {
+    val offline = latencyMs <= 0L
     val color = when {
+        offline         -> AccentRed
         latencyMs < 30  -> EmeraldGreen
         latencyMs < 80  -> AccentGold
         else            -> AccentRed
@@ -281,7 +286,7 @@ fun NetworkCard(latencyMs: Long) {
             Icon(Icons.Default.Wifi, null, tint = color, modifier = Modifier.size(36.dp))
             Spacer(Modifier.height(8.dp))
             Text("Network", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-            Text("${latencyMs}ms", style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
+            Text(if (offline) "Offline" else "${latencyMs}ms", style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -441,6 +446,13 @@ fun WeeklyBarChart(data: List<Float>) {
 @Composable
 fun NotificationsPreview(notifications: List<AppNotification>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (notifications.isEmpty()) {
+            Text(
+                "No notifications yet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         notifications.forEach { notif ->
             NotificationRow(notif)
         }

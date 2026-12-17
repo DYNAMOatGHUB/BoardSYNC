@@ -6,7 +6,7 @@ import {
   FileText, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { uploadVideoForProcessing, pollVisionJob } from '../api/visionApi.js';
-import { uploadAudioForProcessing } from '../api/audioApi.js';
+import { uploadAudioForProcessing, pollAudioJob } from '../api/audioApi.js';
 
 const POLL_INTERVAL = 3000;
 
@@ -120,15 +120,21 @@ export const ProcessLectureView = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const ext = file.name.toLowerCase();
-    if (!ext.endsWith('.wav') && !ext.endsWith('.zip')) { setAudioErr('Only .wav or .zip files are accepted.'); return; }
+    if (!/\.(wav|mp3|m4a|flac|ogg|zip)$/.test(ext)) { setAudioErr('Accepted: .wav, .mp3, .m4a, .flac, .ogg or .zip'); return; }
     setAudioBusy(true); setAudioErr(null); setAudioDone(false);
     setAudioResult({ pipeline_status: 'PROCESSING', whisper_status: `Uploading ${file.name}…` });
     try {
-      const result = await uploadAudioForProcessing(file);
-      const out = result.pipeline_output || result;
+      const { job_id } = await uploadAudioForProcessing(file);
+      setAudioResult({ pipeline_status: 'QUEUED', whisper_status: 'Queued — transcription starting…', job_id });
+      const job = await pollAudioJob(job_id, (j) => {
+        setAudioResult({ ...(j.pipeline_output || {}), pipeline_status: j.status, whisper_status: j.stage, job_id });
+      });
+      if (job.status === 'FAILED') throw new Error(job.error || 'Audio pipeline failed');
+      const out = job.pipeline_output || {};
+      sessionStorage.setItem('lastAudioJobId', job_id);
       sessionStorage.setItem('lastAudioTranscript', out.tagged_transcript_markdown || '');
       sessionStorage.setItem('lastAudioFile', file.name);
-      setAudioResult({ ...out, pipeline_status: 'COMPLETE' });
+      setAudioResult({ ...out, pipeline_status: 'COMPLETE', job_id });
       setAudioDone(true);
     } catch (err) {
       setAudioErr(err.message);
@@ -185,8 +191,8 @@ export const ProcessLectureView = () => {
           <label className="glass-button glass-button-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: audioBusy ? 'not-allowed' : 'pointer', opacity: audioBusy ? 0.7 : 1, marginBottom: '6px', width: 'fit-content' }}>
             {audioBusy ? <Loader size={16} className="spin"/> : <Mic size={16}/>}
-            {audioBusy ? 'Processing…' : audioDone ? 'Re-upload Audio' : 'Upload Audio (.wav / .zip)'}
-            <input ref={audioRef} type="file" accept=".wav,.zip" style={{ display: 'none' }} disabled={audioBusy} onChange={handleAudioUpload} />
+            {audioBusy ? 'Processing…' : audioDone ? 'Re-upload Audio' : 'Upload Audio (.wav / .mp3 / .zip)'}
+            <input ref={audioRef} type="file" accept=".wav,.mp3,.m4a,.flac,.ogg,.zip" style={{ display: 'none' }} disabled={audioBusy} onChange={handleAudioUpload} />
           </label>
           {audioErr && <div style={{ fontSize: '0.82rem', color: '#f87171', marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}><AlertCircle size={14}/>{audioErr}</div>}
 

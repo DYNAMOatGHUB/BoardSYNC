@@ -27,13 +27,16 @@ BoardSYNC is a modular multi-pipeline system running on a computation server wit
 BoardSYNC/
 │
 ├── server/
-│   ├── frontend-dashboard/     ✅ ACTIVE  — Web dashboard, path router, board OCR & faculty reports
-│   ├── pipeline-vision/        ✅ ACTIVE  — Smartboard frame extraction + VLM transcription
-│   ├── pipeline-audio/         ✅ ACTIVE  — Audio normalization, VAD, diarization, Whisper ASR
-│   ├── pipeline-reasoning/     ⚡ READY   — Evaluation engine, scoring, report generation
-│   └── backend-core/           🔜 PLANNED — API server, database, auth
+│   ├── frontend-dashboard/     ✅ ACTIVE  — Web dashboard (:9101), board OCR viewer & faculty reports
+│   ├── pipeline-vision/        ✅ ACTIVE  — Smartboard frame extraction + VLM transcription (:8101)
+│   ├── pipeline-audio/         ✅ ACTIVE  — Audio normalization, VAD, Whisper ASR (:8100)
+│   ├── pipeline-reasoning/     ✅ ACTIVE  — 7-agent evaluation engine, report generation (:8102)
+│   ├── orchestrator/           ✅ ACTIVE  — run_session.py: vision → audio → reasoning on one session folder
+│   ├── nginx.conf              — single gateway on :9100
+│   ├── start_all.sh            — starts / stops everything
+│   └── backend-core/           🔜 PLANNED — database, real auth, job queue
 └── client/
-    └── edge-apk/               ✅ ACTIVE  — Android app for on-device lecture capture
+    └── edge-apk/               ✅ ACTIVE  — Android capture app + edge_server.py bridge (:8000)
 ```
 
 ---
@@ -44,10 +47,11 @@ BoardSYNC/
 |--------|---------|--------|-----------|
 | `frontend-dashboard` | Web UI for HoDs, faculty & students with path routing | ✅ Active | React 18, Vite, React Router, Recharts, KaTeX |
 | `pipeline-vision` | Smartboard frame extraction & VLM board OCR | ✅ Active | SSIM Filtering, Qwen2.5-VL-7B (4-bit) |
-| `pipeline-audio` | FFmpeg normalization → Silero VAD → speaker diarization → Whisper-Turbo ASR | ✅ Active | PyTorch, Whisper-Turbo, Silero VAD |
-| `edge-apk` | Android app for automated classroom recording | ✅ Active | Kotlin, Android SDK |
-| `pipeline-reasoning` | Evaluation engine — scores teaching quality, generates faculty report | ⚡ Ready | BoardSYNC Reasoning Evaluator |
-| `backend-core` | FastAPI server, PostgreSQL, job queue (Celery), auth | Planned | Python, FastAPI, PostgreSQL |
+| `pipeline-audio` | FFmpeg normalization → Silero VAD → Whisper-Turbo ASR (job API) | ✅ Active | PyTorch, faster-whisper, Silero VAD |
+| `edge-apk` | Android app for classroom capture; uploads to `edge_server.py`, which runs the pipeline | ✅ Active | Kotlin, Jetpack Compose, FastAPI |
+| `orchestrator` | Runs vision → audio → reasoning in sequence on one session folder | ✅ Active | Python (stdlib) |
+| `pipeline-reasoning` | Evaluation engine — 7 LangGraph agents score teaching quality and write the report | ✅ Active | LangGraph, Ollama (qwen3:8b) |
+| `backend-core` | PostgreSQL, real auth, persistent job queue (Celery) | Planned | Python, FastAPI, PostgreSQL |
 
 ---
 
@@ -57,14 +61,12 @@ BoardSYNC/
 
 A modern, glassmorphic Web Dashboard built for institutions, HoDs, faculty self-review, and students.
 
-### Key Navigation Paths & Routes
+### Pages
 
-- `/dashboard` — Overview metrics (Total Lectures, Board Legibility 89.5, SSIM extraction 99.2%), live classroom camera stream simulator, recent evaluations table, weekly score trends.
-- `/lectures` — Smartboard OCR inspector with timestamped SSIM board frames (`02m_15s`, `06m_03s`), KaTeX LaTeX equation rendering, and synchronized Whisper audio transcripts.
-- `/reports` — Objective faculty scorecards (87/100), topic coverage matrix with time spent per topic, Recharts visual analytics, and HoD executive summary.
-- `/pipelines` — Real-time multi-pipeline system monitor (`pipeline-vision`, `pipeline-audio`, `pipeline-reasoning`, `edge-apk`), GPU VRAM status, and live `.mp4` video uploader simulator.
-- `/qa` — Interactive RAG AI Tutor assistant for querying lecture board math and concept notes.
-- `/settings` — SSIM motion threshold (`0.98`) & change threshold (`0.95`) sliders, VLM quantization options (4-bit vs 8-bit), and Edge APK device pairing.
+- `/dashboard` — Live health of the three pipelines and recent vision jobs.
+- `/process` — Upload a lecture video (vision pipeline) and its audio (audio pipeline); watch both jobs and read the board transcription (KaTeX) and the speech transcript.
+- `/reports` — Enter faculty name, subject and syllabus topics, then run the 7-agent evaluation on the last vision + audio jobs and read the report.
+- `/pipelines` — Pipeline monitor with health, ports and a direct video uploader.
 
 ### Quick Start
 
@@ -75,12 +77,47 @@ cd server/frontend-dashboard
 # Install dependencies
 npm install
 
-# Run local development server
+# Run local development server (http://localhost:9101)
 npm run dev
 
 # Build production bundle
 npm run build
 ```
+
+---
+
+## Running the whole system
+
+```bash
+cd server
+./start_all.sh            # audio :8100, vision :8101, reasoning :8102, edge-server :8000,
+                          # dashboard :9101, nginx gateway :9100
+./start_all.sh --status
+./start_all.sh --stop
+```
+
+Open **http://localhost:9100/**. Interpreter paths are detected automatically (each pipeline's `venv/`,
+then conda, then `python3`) and can be overridden with `AUDIO_PYTHON`, `VISION_PYTHON`, `REASONING_PYTHON`,
+`EDGE_PYTHON` and `NPM`. The reasoning pipeline needs [Ollama](https://ollama.com) running with `qwen3:8b`.
+
+### One lecture, end to end, from the command line
+
+```bash
+python3 server/orchestrator/run_session.py --session-dir /data/sessions/lecture01 \
+    --video lecture.mp4 --faculty "Dr. Rao" --subject "Operating Systems" --topic "Paging"
+```
+
+This runs vision, then audio (extracted from the video with ffmpeg if no audio file is given), then the
+evaluation, each in its own process so the GPU is free between stages. The folder ends up with
+`smartboard_context.md`, `transcript.json`, `evaluation_report.json`, `status.json` and `pipeline.log`.
+Add `--grader qwen` to use the single-model grader (`run_grader.py`) instead of the 7 agents.
+
+### Android capture → report
+
+1. Run `start_all.sh` (or just `python client/edge-apk/edge_server.py`) on the GPU machine.
+2. In the app's login screen set the server to `http://<that machine's LAN IP>:8000/`.
+3. Record a session. When it stops, the app uploads the zip (frames + audio) in the background;
+   the server runs the orchestrator on it and the report appears under Reports.
 
 ---
 
@@ -112,11 +149,14 @@ Processes lecture video to extract and transcribe every unique board state.
 cd server/pipeline-vision
 
 # Activate venv
-.\venv\Scripts\activate        # Windows
-# source venv/bin/activate     # Linux/macOS
+source venv/bin/activate       # Linux/macOS
+# .\venv\Scripts\activate      # Windows
 
 # Run the full pipeline on a lecture recording
 python run_vision_pipeline.py --video "lecture_recording.mp4"
+
+# Or analyse frames you already have (e.g. from the Android app)
+python run_vision_pipeline.py --frames-only --frames-dir ./frames
 ```
 
 ### Hardware Requirements (Computation Server)

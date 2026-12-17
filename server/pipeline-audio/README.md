@@ -1,63 +1,65 @@
 # pipeline-audio — Accelerated Lecture Audio Diarization & Transcription Engine
 
-> **Status: Active (Production-Ready GPU Pipeline)**
+> **Status: Active**
 
-A high-performance FastAPI microservice that processes classroom audio recordings and produces speaker-diarized, time-stamped, and speaker-tagged transcripts in both structured **JSON** and formatted **Markdown (`.md`)**.
+A FastAPI microservice (and CLI stage) that turns classroom audio into time-stamped transcripts in **JSON** and **Markdown**.
 
 ---
 
 ## Architecture & How It Works
 
-The pipeline executes 3 streamlined, GPU-accelerated stages:
+The pipeline runs 3 stages (all orchestrated in `main.py`):
 
 ### Stage 1 — Audio Normalization (`audio_processor.py`)
-- Uses **pydub** (backed by FFmpeg) to ingest uploaded `.wav` or `.zip` audio files.
-- Resamples audio to **16kHz mono** (standard input format for PyAnnote and Whisper).
-- Applies volume normalization to a target of **-20 dBFS** to ensure faint voices (e.g. students in the back row) are clearly audible.
+- **pydub** (FFmpeg) reads `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg` (or the first of those inside a `.zip`).
+- Resamples to **16 kHz mono** and normalizes to **-20 dBFS**. This is required: the VAD timestamps assume 16 kHz.
 
-### Stage 2 — Speaker Diarization (`diarizer_processor.py`)
-- Powered by **PyAnnote 3.1** (`pyannote/speaker-diarization-3.1`) running on **CUDA GPU**.
-- Handles **Voice Activity Detection (VAD)** and speaker clustering natively in a single pass.
-- Returns timestamped time windows mapped to speaker labels (e.g., `SPEAKER_00`, `SPEAKER_01`).
+### Stage 2 — Voice Activity Detection (`vad_processor.py`)
+- **Silero VAD** finds the speech regions (min speech 250 ms, gaps under 500 ms merged).
 
-### Stage 3 — Memory-Sliced Whisper ASR (`transcribe_processor.py`)
-- Powered by **faster-whisper (`large-v3-turbo`)** running on **CUDA GPU** with `float16` precision.
-- **In-Memory Audio Slicing**: Loads the 16kHz audio into RAM **ONCE** as a 1D `numpy` array (`scipy.io.wavfile`) and slices segment arrays in memory, bypassing disk I/O bottlenecks.
-- Benchmark: Processes a 1-hour lecture audio file in **~3.7 minutes (223 seconds)**.
+### Stage 3 — Whisper ASR (`transcribe_processor.py`)
+- **faster-whisper `large-v3-turbo`** on CUDA (`float16`), CPU fallback (`int8`).
+- Loads the audio into RAM once and slices segments in memory.
+
+All segments are labelled `SPEAKER_00`. `diarizer_processor.py` (PyAnnote 3.1) is kept for optional
+speaker diarisation but is not wired in, because it needs a HuggingFace token.
 
 ---
 
 ## API Endpoints (`main.py`)
 
-Built with **FastAPI**, exposing:
-
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/` | Health check — returns `{"engine_status": "ONLINE"}` |
-| `POST` | `/api/v1/ingest` | Upload a `.wav` or `.zip` file to run the pipeline |
+| `GET` | `/` | Health check — `{"engine_status": "ONLINE", "active_jobs": n, ...}` |
+| `POST` | `/api/v1/ingest` | Upload an audio file or `.zip`; returns `{"job_id", "poll_url"}` at once (HTTP 202) |
+| `GET` | `/api/v1/status/{job_id}` | Job status: `QUEUED` → `PROCESSING` → `COMPLETE` / `FAILED` |
+| `GET` | `/api/v1/jobs` | List jobs |
 
-### Example API Response
+A `COMPLETE` job looks like:
 ```json
 {
-  "status": "success",
+  "job_id": "…",
+  "status": "COMPLETE",
+  "stage": "Done",
   "pipeline_output": {
-    "original_file": "lecture_2026-07-24.wav",
-    "pipeline_status": "Processing Complete",
-    "whisper_status": "Success",
+    "original_file": "lecture.wav",
     "processing_time_seconds": 223.08,
-    "tagged_transcript_json": [
-      {
-        "start": 8.9,
-        "end": 22.1,
-        "speaker": "SPEAKER_01",
-        "text": "Okay, welcome to the last class of the semester..."
-      }
-    ],
-    "tagged_transcript_markdown": "# Transcript: lecture_2026-07-24.wav\n\n**[8.9s - 22.1s] SPEAKER_01:**\nOkay, welcome...",
-    "saved_md_file": "./received_sessions/lecture_2026-07-24.wav_transcript.md"
+    "tagged_transcript_json": [{"start": 8.9, "end": 22.1, "speaker": "SPEAKER_00", "text": "Okay, welcome…"}],
+    "tagged_transcript_markdown": "# Transcript: lecture.wav\n\n**[8.9s - 22.1s] SPEAKER_00:** …",
+    "full_text": "Okay, welcome…",
+    "saved_md_file": "./received_sessions/<job_id>/transcript.md"
   }
 }
 ```
+
+The GPU handles one job at a time; later uploads wait as `QUEUED`. Models stay loaded between API jobs.
+
+### CLI / sequential mode
+```bash
+python main.py --session-dir /path/to/session
+```
+Transcribes the audio file in that folder, writes `transcript.json` and `transcript.md` there, and frees the GPU.
+Used by `server/orchestrator/run_session.py`.
 
 ---
 
@@ -66,12 +68,13 @@ Built with **FastAPI**, exposing:
 ### 1. Install Dependencies
 ```bash
 sudo apt install ffmpeg
-pip install fastapi uvicorn pydub scipy faster-whisper pyannote.audio torch nvidia-cublas-cu12 nvidia-cudnn-cu12
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt nvidia-cublas-cu12 nvidia-cudnn-cu12
 ```
 
 ### 2. Launch Server with CUDA GPU Linked
 ```bash
-export LD_LIBRARY_PATH=$(python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(nvidia.cudnn.lib.__file__))'):$LD_LIBRARY_PATH && python3 main.py
+export LD_LIBRARY_PATH=$(python3 -c 'import os; import nvidia.cublas.lib; import nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ":" + os.path.dirname(nvidia.cudnn.lib.__file__))'):$LD_LIBRARY_PATH && uvicorn main:app --host 0.0.0.0 --port 8100
 ```
 *Server starts at `http://127.0.0.1:8100`*
 
@@ -83,7 +86,8 @@ export LD_LIBRARY_PATH=$(python3 -c 'import os; import nvidia.cublas.lib; import
 |---------|---------|
 | `fastapi` + `uvicorn` | REST API microservice framework |
 | `pydub` + `ffmpeg` | Audio resampling (16kHz mono) and volume normalization (-20 dBFS) |
-| `pyannote.audio` | GPU Speaker Diarization 3.1 & native VAD |
+| `silero-vad` | Voice activity detection |
+| `pyannote.audio` | Optional speaker diarisation (not wired in) |
 | `faster-whisper` | GPU-accelerated Whisper (`large-v3-turbo`, float16) |
 | `scipy` | Fast 1D numpy WAV memory loading |
 

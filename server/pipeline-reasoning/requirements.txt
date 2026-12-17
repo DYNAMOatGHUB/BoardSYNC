@@ -9,3 +9,8 @@ fastapi
 uvicorn
 httpx
 tenacity
+# Only needed for the alternative single-model grader (run_grader.py / --grader qwen):
+# torch
+# transformers
+# accelerate
+# bitsandbytes

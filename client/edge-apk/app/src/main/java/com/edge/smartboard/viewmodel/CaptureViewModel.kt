@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.edge.smartboard.models.RecordingState
 import com.edge.smartboard.repository.EdgeRepository
 import com.edge.smartboard.ui.capture.ScreenCaptureService
+import com.edge.smartboard.worker.UploadWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -51,6 +52,7 @@ class CaptureViewModel @Inject constructor(
             putExtra("resultCode", projectionResultCode)
             putExtra("data", data)
         }
+        ScreenCaptureService.savedFilePath = null   // so stopRecording() can tell when the new zip is ready
         appContext.startForegroundService(intent)
         _recordingState.value = RecordingState(isRecording = true, isPaused = false)
         startPolling()
@@ -69,11 +71,12 @@ class CaptureViewModel @Inject constructor(
 
         // Give the service a short window to finish writing the file, then read state
         viewModelScope.launch {
-            // Wait up to 2 seconds for the service to stop
+            // The service converts audio to WAV and builds the .zip *after* isRunning turns false,
+            // so wait for savedFilePath instead (up to 60 s for long lectures).
             var waited = 0
-            while (ScreenCaptureService.isRunning && waited < 2000) {
-                delay(100L)
-                waited += 100
+            while (ScreenCaptureService.savedFilePath == null && waited < 60_000) {
+                delay(200L)
+                waited += 200
             }
 
             val savedPath     = ScreenCaptureService.savedFilePath
@@ -89,7 +92,16 @@ class CaptureViewModel @Inject constructor(
                 durationSeconds = duration,
                 fileSizeBytes   = size
             )
+
+            // Hand the capture to the background UploadWorker -> edge_server -> AI pipeline
+            savedPath?.let { enqueueUpload(it) }
         }
+    }
+
+    private fun enqueueUpload(zipPath: String) {
+        val sessionId = "SID-" + java.io.File(zipPath).nameWithoutExtension.removePrefix("capture_")
+        Log.d(TAG, "Queueing upload of $zipPath as $sessionId")
+        UploadWorker.enqueue(appContext, sessionId, zipPath)
     }
 
     // ── Poll service for live state ──────────────────────────────
@@ -100,15 +112,21 @@ class CaptureViewModel @Inject constructor(
                 delay(500L)
                 if (!ScreenCaptureService.isRunning) {
                     // Service stopped externally (e.g. notification button)
-                    Log.d(TAG, "Service stopped externally — reading final state")
-                    delay(300L) // brief wait for file flush
+                    Log.d(TAG, "Service stopped externally — waiting for the zip")
+                    var waited = 0
+                    while (ScreenCaptureService.savedFilePath == null && waited < 60_000) {
+                        delay(200L)
+                        waited += 200
+                    }
+                    val savedPath = ScreenCaptureService.savedFilePath
                     _recordingState.value = _recordingState.value.copy(
                         isRecording     = false,
                         isPaused        = false,
-                        savedFilePath   = ScreenCaptureService.savedFilePath,
+                        savedFilePath   = savedPath,
                         durationSeconds = ScreenCaptureService.durationSeconds,
                         fileSizeBytes   = ScreenCaptureService.fileSizeBytes
                     )
+                    savedPath?.let { enqueueUpload(it) }
                     break
                 }
                 _recordingState.value = _recordingState.value.copy(

@@ -148,3 +148,11 @@ def generate_evaluation(session_dir: str):
             torch.cuda.empty_cache()
             
         logging.info("[Reasoning Pipeline] VRAM successfully purged and GC completed.")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Single-model grader (Qwen2.5-7B, 4-bit) for one session folder")
+    parser.add_argument("--session-dir", required=True)
+    args = parser.parse_args()
+    generate_evaluation(args.session_dir)

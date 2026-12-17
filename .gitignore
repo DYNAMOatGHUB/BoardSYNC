@@ -24,3 +24,10 @@ __pycache__/
 *.mp3
 *.zip
 received_sessions/
+
+# Runtime state written by start_all.sh, nginx and the servers
+server/logs/
+server/.pids/
+server/.nginx_tmp/
+client/edge-apk/sessions/
+client/edge-apk/uploads/

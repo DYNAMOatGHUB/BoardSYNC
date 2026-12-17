@@ -29,6 +29,7 @@ fun ReportsScreen(
     viewModel: SessionViewModel = hiltViewModel()
 ) {
     val report by viewModel.report.collectAsStateWithLifecycle()
+    val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(sessionId) {
         viewModel.loadReport(sessionId)
@@ -73,8 +74,18 @@ fun ReportsScreen(
             SectionHeader("Actions")
             ReportActions()
         } ?: run {
+            // Used to spin forever when there was no report (e.g. the Reports tab before any session)
             Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = NeonBlue)
+                val message = reportMessage
+                if (message == null) {
+                    CircularProgressIndicator(color = NeonBlue)
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(message, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = { viewModel.loadReport(sessionId) }) { Text("Retry") }
+                    }
+                }
             }
         }
 

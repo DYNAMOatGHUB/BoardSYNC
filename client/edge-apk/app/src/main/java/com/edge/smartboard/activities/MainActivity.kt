@@ -53,8 +53,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Remember the chosen theme between launches (most screens are designed for dark mode)
+        val prefs = getSharedPreferences("ui_prefs", MODE_PRIVATE)
+        val savedMode = runCatching {
+            ThemeMode.valueOf(prefs.getString("theme_mode", null) ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+
         setContent {
-            val themeManager = remember { ThemeManager() }
+            val themeManager = remember { ThemeManager(savedMode) }
+            LaunchedEffect(themeManager) {
+                snapshotFlow { themeManager.mode }.collect { mode ->
+                    prefs.edit().putString("theme_mode", mode.name).apply()
+                }
+            }
             EdgeSmartboardTheme(themeManager = themeManager) {
                 EdgeSmartboardApp()
             }
@@ -66,27 +78,38 @@ class MainActivity : ComponentActivity() {
 fun EdgeSmartboardApp() {
     val navController = rememberNavController()
     val authViewModel: AuthViewModel = hiltViewModel()
-    val isLoggedIn by authViewModel.isLoggedIn.collectAsStateWithLifecycle(false)
+    // null until the saved login has been read. Deciding the start screen before that made the
+    // login screen flash and then rebuilt the whole navigation graph when the token arrived.
+    val isLoggedIn by authViewModel.isLoggedIn.collectAsStateWithLifecycle()
     val navBackStack by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStack?.destination?.route
 
-    val showBottomNav = currentRoute in listOf(
+    if (isLoggedIn == null) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
+    }
+    // Chosen once; later login/logout navigates explicitly instead of swapping the graph.
+    val startDestination = remember { if (isLoggedIn == true) Screen.Dashboard.route else Screen.Login.route }
+
+    // The Reports tab's real route is "reports/{sessionId}", never the literal "reports/all".
+    val showBottomNav = isLoggedIn == true && currentRoute in listOf(
         Screen.Dashboard.route,
         Screen.Capture.route,
         Screen.History.route,
         Screen.Settings.route,
         Screen.TeacherAnalysis.route,
-        "reports/all"
+        Screen.Reports.route
     )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomNav && isLoggedIn,
-                enter = slideInVertically { it },
-                exit  = slideOutVertically { it }
-            ) {
+            // No slide animation: animating the bar resized every screen on each tab change (jank).
+            if (showBottomNav) {
                 EdgeBottomNavBar(
                     currentRoute = currentRoute,
                     onNavigate   = { route ->
@@ -102,7 +125,7 @@ fun EdgeSmartboardApp() {
     ) { padding ->
         NavHost(
             navController    = navController,
-            startDestination = if (isLoggedIn) Screen.Dashboard.route else Screen.Login.route,
+            startDestination = startDestination,
             modifier         = Modifier.padding(padding),
             enterTransition  = { fadeIn(tween(300)) + slideInHorizontally { it / 4 } },
             exitTransition   = { fadeOut(tween(200)) }
@@ -217,6 +240,7 @@ fun EdgeBottomNavBar(
             .background(
                 Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))
             )
+            .navigationBarsPadding()   // keep the bar above the system navigation buttons
     ) {
         // Nav bar container
         Surface(
@@ -238,7 +262,8 @@ fun EdgeBottomNavBar(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 items.forEach { item ->
-                    val selected = currentRoute == item.route
+                    val selected = currentRoute == item.route ||
+                        (item.route == "reports/all" && currentRoute == Screen.Reports.route)
                     NavItem(item, selected, onNavigate)
                 }
             }

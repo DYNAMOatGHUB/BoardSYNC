@@ -141,7 +141,7 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
-                        placeholder = { Text("http://192.168.x.x:8100/", style = MaterialTheme.typography.bodySmall) },
+                        placeholder = { Text("http://192.168.x.x:8000/", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
