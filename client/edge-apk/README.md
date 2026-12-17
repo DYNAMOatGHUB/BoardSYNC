@@ -6,11 +6,15 @@ Android application for classroom capture (screen frames + microphone audio) and
 bridge server it talks to, which feeds the captures into the BoardSYNC AI pipeline.
 
 ## Features
-- **Screen & Audio Capture**: foreground service that saves a frame whenever the screen changes and records 16 kHz audio
-- **Background Upload**: when a recording stops, WorkManager uploads the session zip with automatic retries
-- **On-Device Storage**: Room (SQLite) session database
-- **Reports**: shows the evaluation produced by the server
-- **Architecture**: Jetpack Compose, ViewModels, Hilt, Room, Retrofit
+- **Capture**: enter teacher, subject and topic, then record the board screen (changed frames only) and the teacher's voice. Stop uploads it automatically and the screen shows the upload status.
+- **Audio**: record speech only; it is uploaded and analysed too (no board frames).
+- **History**: every lecture on the server, newest first; tap one to open its report (or watch its progress while it is still being analysed).
+- **Reports**: AI score, breakdown, strengths, improvements, recommendations; share as text or PDF.
+- **Teachers**: one profile per teacher with average score, trend and all their lectures, built from real reports. Admins can add teacher logins here.
+- **Notifications**: recording received, report ready, low score, analysis failed.
+- **Admin** (admins only, from Dashboard or Settings): school statistics, weekly and 6-month charts, department scores, and login accounts (add / delete).
+- **Settings**: server address, capture resolution and frame rate, Wi-Fi-only uploads, local storage, change password, Dark / Light / Auto theme.
+- Teachers only see their own lectures; admins see everyone's.
 
 ## Bridge server (`edge_server.py`)
 
@@ -27,13 +31,19 @@ python edge_server.py          # or: server/start_all.sh starts it for you
 | Background upload of a capture zip | `POST /api/v1/sessions/upload` |
 | Teacher upload (video + frames + audio) | `POST /teacher/upload` |
 | Sessions, reports, history, status, dashboard, live | `GET /session`, `/reports`, `/history`, `/status`, `/dashboard`, `/live/{id}` |
+| Teacher profiles | `GET /teachers` |
+| Notifications | `GET /notifications`, `POST /notifications/read` |
+| Account | `GET /api/v1/auth/me`, `POST /api/v1/auth/change-password`, `POST /api/v1/auth/logout` |
+| Accounts (admin) | `GET/POST /api/v1/users`, `DELETE /api/v1/users/{email}` |
 
 Each upload is saved to `sessions/<sessionId>/` and `server/orchestrator/run_session.py` runs on it
 (vision → audio → reasoning). The session is `PROCESSING` until `evaluation_report.json` exists, then
 `COMPLETED` with a score; `GET /session/{id}/progress` shows the stage. Set `EDGE_RUN_PIPELINE=0` to
 only store uploads.
 
-Dev logins: `admin@edge.school` / `admin123`, `teacher@edge.school` / `teacher123`.
+Accounts live in `sessions/users.json` (PBKDF2-hashed). The first start creates the dev logins
+`admin@edge.school` / `admin123` and `teacher@edge.school` / `teacher123`: change those passwords
+(Settings → Change password) or delete them in Admin once real accounts exist.
 
 ## Building the APK
 

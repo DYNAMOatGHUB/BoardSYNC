@@ -24,6 +24,26 @@ class SessionViewModel @Inject constructor(
 
     val sessions = repository.getAllSessions()
 
+    /** Every recording the server has (History screen), newest first. */
+    private val _serverSessions = MutableStateFlow<List<Session>>(emptyList())
+    val serverSessions: StateFlow<List<Session>> = _serverSessions.asStateFlow()
+
+    private val _sessionsLoading = MutableStateFlow(false)
+    val sessionsLoading: StateFlow<Boolean> = _sessionsLoading.asStateFlow()
+
+    private val _sessionsError = MutableStateFlow<String?>(null)
+    val sessionsError: StateFlow<String?> = _sessionsError.asStateFlow()
+
+    fun refreshServerSessions() {
+        viewModelScope.launch {
+            _sessionsLoading.value = true
+            val result = repository.getServerSessions()
+            result.onSuccess { _serverSessions.value = it }
+            _sessionsError.value = result.exceptionOrNull()?.message
+            _sessionsLoading.value = false
+        }
+    }
+
     private val _uploadState = MutableStateFlow(UploadState())
     val uploadState: StateFlow<UploadState> = _uploadState.asStateFlow()
 
@@ -101,7 +121,7 @@ class SessionViewModel @Inject constructor(
             if (sessionId.isBlank() || sessionId == "all") {
                 // Reports tab: show the newest report the server has
                 val result = repository.getReports()
-                val latest = result.getOrNull()?.lastOrNull()
+                val latest = result.getOrNull()?.firstOrNull()   // the server lists newest first
                 _report.value = latest
                 _reportMessage.value = when {
                     latest != null   -> null
@@ -112,7 +132,13 @@ class SessionViewModel @Inject constructor(
                 val result = repository.getReport(sessionId)
                 _report.value = result.getOrNull()
                 if (result.isFailure) {
-                    _reportMessage.value = "No report for $sessionId yet. The server may still be analysing it; try again in a few minutes."
+                    val why = result.exceptionOrNull()?.message.orEmpty()
+                    _reportMessage.value = when {
+                        why.contains("failed", ignoreCase = true) && why.contains("FAILED") ->
+                            "The AI analysis of $sessionId failed on the server. Check orchestrator.log in its session folder."
+                        why.contains("Can't reach") -> "Can't reach the server. Check the server address in Settings."
+                        else -> "No report for $sessionId yet. The server is still analysing it; try again in a few minutes."
+                    }
                 }
             }
         }

@@ -37,6 +37,8 @@ fun AudioScreen(
     viewModel: AudioViewModel = hiltViewModel()
 ) {
     val state by viewModel.audioState.collectAsStateWithLifecycle()
+    val uploadStatus by viewModel.uploadStatus.collectAsStateWithLifecycle()
+    val subject by viewModel.subject.collectAsStateWithLifecycle()
 
     val hours   = state.durationMs / 3_600_000
     val minutes = (state.durationMs % 3_600_000) / 60_000
@@ -161,6 +163,18 @@ fun AudioScreen(
         SectionHeader("Audio Level")
         AudioLevelMeter(levels = state.audioLevels)
 
+        // Subject sent with the recording; when it stops, it is uploaded and analysed (audio only)
+        if (!state.isRecording) {
+            OutlinedTextField(
+                value = subject,
+                onValueChange = viewModel::setSubject,
+                label = { Text("Subject") },
+                supportingText = { Text("Stopping a recording uploads it to the server for analysis (speech only, no board frames).") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         // Controls — only show full controls when permission is granted
         SectionHeader("Controls")
         AudioControls(
@@ -204,6 +218,18 @@ fun AudioScreen(
                     }
                 }
             }
+        }
+
+        uploadStatus?.let { status ->
+            Text(
+                status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when {
+                    status.startsWith("Uploaded") -> EmeraldGreen
+                    status.contains("failed", ignoreCase = true) || status.startsWith("Could not") -> AccentRed
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
         }
 
         // Info

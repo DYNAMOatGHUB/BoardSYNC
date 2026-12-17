@@ -31,6 +31,7 @@ class UploadWorker @AssistedInject constructor(
         const val CHANNEL_ID      = "upload_worker_channel"
         const val NOTIF_ID        = 2001
         const val KEY_ERROR       = "error"
+        const val KEY_METADATA    = "metadata"
         const val KEY_SERVER_SID  = "server_session_id"
         private const val TAG     = "UploadWorker"
         private const val MAX_ATTEMPTS = 5
@@ -41,15 +42,19 @@ class UploadWorker @AssistedInject constructor(
 
         fun uniqueName(sessionId: String) = "upload_$sessionId"
 
-        fun enqueue(context: Context, sessionId: String, filePath: String): Operation {
+        fun enqueue(context: Context, sessionId: String, filePath: String, metadataJson: String? = null): Operation {
+            val wifiOnly = context.getSharedPreferences(
+                com.edge.smartboard.ui.capture.ScreenCaptureService.PREFS, Context.MODE_PRIVATE
+            ).getBoolean(com.edge.smartboard.ui.capture.ScreenCaptureService.PREF_WIFI_ONLY, false)
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(false)
                 .build()
 
             val data = workDataOf(
                 KEY_SESSION_ID to sessionId,
-                KEY_FILE_PATH  to filePath
+                KEY_FILE_PATH  to filePath,
+                KEY_METADATA   to metadataJson
             )
 
             val request = OneTimeWorkRequestBuilder<UploadWorker>()
@@ -79,8 +84,9 @@ class UploadWorker @AssistedInject constructor(
         showProgress(sessionId, 0)
 
         return try {
-            // Provide simple metadata to the server
-            val metadataJson = """{"source": "edge_smartboard", "timestamp": "${System.currentTimeMillis()}"}"""
+            // Teacher, subject, topic, duration... entered before recording (see LectureInfo)
+            val metadataJson = inputData.getString(KEY_METADATA)
+                ?: """{"source": "edge_smartboard", "timestamp": "${System.currentTimeMillis()}"}"""
 
             Log.d(TAG, "$sessionId: uploading ${zipFile.length()} bytes (attempt ${runAttemptCount + 1})")
             val uploadResult = repository.uploadSession(zipFile, sessionId, metadataJson)

@@ -1,5 +1,6 @@
 package com.edge.smartboard.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -9,11 +10,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.random.Random
+import com.edge.smartboard.models.CreateUserRequest
+import com.edge.smartboard.models.Report
+import com.edge.smartboard.models.TeacherSummary
 
 // ─── Data models ──────────────────────────────────────────
 data class TeacherProfile(
     val id: String,
+    val email: String = "",
     val name: String,
     val subject: String,
     val department: String,
@@ -42,7 +46,9 @@ data class RecordingEntry(
     val engagementScore: Float,
     val clarityScore: Float,
     val boardUsageScore: Float,
-    val transcript: String
+    val transcript: String,
+    /** COMPLETED, PROCESSING, FAILED... as the server reports it. */
+    val status: String = "COMPLETED"
 )
 
 data class TeacherAnalysisUiState(
@@ -57,7 +63,11 @@ data class TeacherAnalysisUiState(
     val analysisProgress: Int = 0,
     val analysisStage: String = "",
     val latestReport: TeacherDetailReport? = null,
-    val showAddTeacher: Boolean = false
+    val showAddTeacher: Boolean = false,
+    val isLoading: Boolean = false,
+    val loadError: String? = null,
+    val isAdmin: Boolean = false,
+    val addTeacherError: String? = null
 )
 
 data class TeacherDetailReport(
@@ -84,34 +94,76 @@ class TeacherAnalysisViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TeacherAnalysisUiState())
     val uiState: StateFlow<TeacherAnalysisUiState> = _uiState.asStateFlow()
 
+    /** Server reports by session id, used for the per-teacher averages and recommendations. */
+    private var reportsById: Map<String, Report> = emptyMap()
+    private var summaries: List<TeacherSummary> = emptyList()
+
     init {
-        loadMockData()
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isAdmin = repository.getCurrentUser()?.role == "admin")
+        }
+        refresh()
     }
 
-    // ── Initial mock data ──────────────────────────────────
-    private fun loadMockData() {
-        val teachers = listOf(
-            TeacherProfile("T1", "Dr. Ananya Rao",     "Mathematics",  "Science",    uploadCount = 18, avgScore = 91.2f, lastUploadDate = System.currentTimeMillis() - 86400000L,  analysisLevel = AnalysisLevel.EXPERT),
-            TeacherProfile("T2", "Mr. Kiran Mehta",    "Physics",      "Science",    uploadCount = 8,  avgScore = 82.7f, lastUploadDate = System.currentTimeMillis() - 172800000L, analysisLevel = AnalysisLevel.ADVANCED),
-            TeacherProfile("T3", "Ms. Priya Sharma",   "English",      "Humanities", uploadCount = 4,  avgScore = 78.5f, lastUploadDate = System.currentTimeMillis() - 259200000L, analysisLevel = AnalysisLevel.INTERMEDIATE),
-            TeacherProfile("T4", "Mr. Rohit Kumar",    "Chemistry",    "Science",    uploadCount = 1,  avgScore = 70.0f, lastUploadDate = System.currentTimeMillis() - 604800000L, analysisLevel = AnalysisLevel.BASIC),
-            TeacherProfile("T5", "Ms. Deepa Nair",     "History",      "Humanities", uploadCount = 0,  avgScore = 0f,    lastUploadDate = null,                                    analysisLevel = AnalysisLevel.BASIC),
-        )
-        _uiState.value = _uiState.value.copy(teachers = teachers)
+    /** Loads teachers (accounts + everyone who has recordings) and their reports from the server. */
+    fun refresh() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true)
+            val teachersResult = repository.getTeachers()
+            repository.getReports().getOrNull()?.let { list -> reportsById = list.associateBy { it.sessionId } }
+            teachersResult.onSuccess { summaries = it }
+
+            val teachers = summaries.map { it.toProfile() }
+            val selectedId = _uiState.value.selectedTeacher?.id
+            _uiState.value = _uiState.value.copy(
+                teachers  = teachers,
+                isLoading = false,
+                loadError = teachersResult.exceptionOrNull()?.message
+            )
+            teachers.firstOrNull { it.id == selectedId }?.let { selectTeacher(it) }
+        }
     }
+
+    private fun TeacherSummary.toProfile() = TeacherProfile(
+        id             = id,
+        email          = email.orEmpty(),
+        name           = name,
+        subject        = subject.orEmpty().ifBlank { "—" },
+        department     = department.orEmpty().ifBlank { "—" },
+        uploadCount    = sessionCount,
+        avgScore       = avgScore ?: 0f,
+        lastUploadDate = recordings.firstOrNull()?.date,
+        analysisLevel  = analysisLevelFor(sessionCount)
+    )
 
     // ── Select teacher ─────────────────────────────────────
-    // Sample recordings are generated once per teacher. They used to be regenerated with new
-    // random scores on every tap, so the same teacher showed different numbers each time.
-    private val sampleRecordings = mutableMapOf<String, List<RecordingEntry>>()
-
     fun selectTeacher(teacher: TeacherProfile) {
-        val recordings = sampleRecordings.getOrPut(teacher.id) { generateMockRecordings(teacher) }
-        val report = generateReport(teacher, recordings)
+        val summary = summaries.firstOrNull { it.id == teacher.id }
+        val count = summary?.recordings?.size ?: 0
+        val recordings = summary?.recordings.orEmpty().mapIndexed { i, r ->
+            val rep = reportsById[r.sessionId]
+            val title = listOfNotNull(r.subject?.takeIf { it.isNotBlank() }, r.topic?.takeIf { it.isNotBlank() })
+                .joinToString(" · ").ifBlank { r.sessionId }
+            RecordingEntry(
+                id              = r.sessionId,
+                teacherId       = teacher.id,
+                filename        = title,
+                durationSeconds = r.durationSeconds,
+                fileSizeBytes   = 0L,
+                uploadedAt      = r.date,
+                score           = r.score ?: 0f,
+                analysisLevel   = analysisLevelFor(count - i),
+                engagementScore = rep?.lessonCoverage ?: 0f,
+                clarityScore    = rep?.voiceClarity ?: 0f,
+                boardUsageScore = rep?.visualTeachingScore ?: 0f,
+                transcript      = r.sessionId,
+                status          = r.status
+            )
+        }
         _uiState.value = _uiState.value.copy(
             selectedTeacher = teacher,
             recordings = recordings,
-            latestReport = report,
+            latestReport = generateReport(teacher, recordings),
             isUploading = false,
             uploadProgress = 0
         )
@@ -155,7 +207,7 @@ class TeacherAnalysisViewModel @Inject constructor(
                     audioFile     = processed.audioFile,
                     teacherId     = teacher.id,
                     teacherName   = teacher.name,
-                    subject       = teacher.subject,
+                    subject       = teacher.subject.takeIf { it != "—" } ?: "General",
                     durationMs    = processed.durationMs,
                     fileSizeBytes = processed.fileSizeBytes
                 )
@@ -170,43 +222,15 @@ class TeacherAnalysisViewModel @Inject constructor(
                 // so no made-up score or fake progress animation is shown here.
                 _uiState.value = _uiState.value.copy(uploadProgress = 100, analysisStage = "Uploaded")
 
-                val newCount     = teacher.uploadCount + 1
-                val newLevel     = analysisLevelFor(newCount)
-                val updatedTeacher = teacher.copy(
-                    uploadCount    = newCount,
-                    lastUploadDate = System.currentTimeMillis(),
-                    analysisLevel  = newLevel
-                )
-
-                val newEntry = RecordingEntry(
-                    id               = sessionId,
-                    teacherId        = teacher.id,
-                    filename         = videoFile.name,
-                    durationSeconds  = processed.durationMs / 1000,
-                    fileSizeBytes    = processed.fileSizeBytes,
-                    uploadedAt       = System.currentTimeMillis(),
-                    score            = 0f,
-                    analysisLevel    = newLevel,
-                    engagementScore  = 0f,
-                    clarityScore     = 0f,
-                    boardUsageScore  = 0f,
-                    transcript       = "Uploaded as $sessionId. The server is analysing it; the report appears in the Reports tab when it is done." 
-                )
-
-                val updatedTeachers  = _uiState.value.teachers.map { if (it.id == teacher.id) updatedTeacher else it }
-                val updatedRecordings = listOf(newEntry) + _uiState.value.recordings
-                sampleRecordings[teacher.id] = updatedRecordings
-
                 _uiState.value = _uiState.value.copy(
-                    teachers        = updatedTeachers,
-                    selectedTeacher = updatedTeacher,
-                    recordings      = updatedRecordings,
-                    latestReport    = generateReport(updatedTeacher, updatedRecordings),
                     isAnalyzing     = false,
                     isUploading     = false,
                     analysisProgress = 0,
-                    analysisStage   = ""
+                    analysisStage   = "",
+                    uploadError     = null
                 )
+                Log.d("TeacherAnalysis", "Uploaded as $sessionId")
+                refresh()   // the new recording shows as PROCESSING until the server has scored it
 
                 // Clean up temp files
                 processed.frames.forEach { it.delete() }
@@ -222,24 +246,24 @@ class TeacherAnalysisViewModel @Inject constructor(
         }
     }
 
-    // ── Add new teacher ────────────────────────────────────
-    fun addTeacher(name: String, subject: String, department: String) {
-        val newTeacher = TeacherProfile(
-            id         = "T-${System.currentTimeMillis()}",
-            name       = name,
-            subject    = subject,
-            department = department,
-            uploadCount = 0,
-            analysisLevel = AnalysisLevel.BASIC
-        )
-        _uiState.value = _uiState.value.copy(
-            teachers = _uiState.value.teachers + newTeacher,
-            showAddTeacher = false
-        )
+    // ── Add new teacher (creates a teacher login on the server; admins only) ──
+    fun addTeacher(name: String, email: String, password: String, subject: String, department: String) {
+        viewModelScope.launch {
+            val result = repository.createUser(
+                CreateUserRequest(name = name, email = email, password = password,
+                    role = "teacher", department = department, subject = subject)
+            )
+            if (result.isSuccess) {
+                _uiState.value = _uiState.value.copy(showAddTeacher = false, addTeacherError = null)
+                refresh()
+            } else {
+                _uiState.value = _uiState.value.copy(addTeacherError = result.exceptionOrNull()?.message)
+            }
+        }
     }
 
     fun setShowAddTeacher(show: Boolean) {
-        _uiState.value = _uiState.value.copy(showAddTeacher = show)
+        _uiState.value = _uiState.value.copy(showAddTeacher = show, addTeacherError = null)
     }
 
     // ── Helpers ────────────────────────────────────────────
@@ -248,26 +272,6 @@ class TeacherAnalysisViewModel @Inject constructor(
         count >= AnalysisLevel.ADVANCED.minUploads     -> AnalysisLevel.ADVANCED
         count >= AnalysisLevel.INTERMEDIATE.minUploads -> AnalysisLevel.INTERMEDIATE
         else                                           -> AnalysisLevel.BASIC
-    }
-
-    private fun generateMockRecordings(teacher: TeacherProfile): List<RecordingEntry> {
-        if (teacher.uploadCount == 0) return emptyList()
-        return (1..teacher.uploadCount).map { i ->
-            RecordingEntry(
-                id            = "R${teacher.id}-$i",
-                teacherId     = teacher.id,
-                filename      = "session_${teacher.name.replace(" ", "_")}_$i.mp4",
-                durationSeconds = Random.nextLong(1800L, 3600L),
-                fileSizeBytes = Random.nextLong(80_000_000L, 500_000_000L),
-                uploadedAt    = System.currentTimeMillis() - (i * 86400000L),
-                score         = Random.nextFloat() * 20f + 70f,
-                analysisLevel = analysisLevelFor(teacher.uploadCount - i + 1),
-                engagementScore  = Random.nextFloat() * 20f + 70f,
-                clarityScore     = Random.nextFloat() * 20f + 70f,
-                boardUsageScore  = Random.nextFloat() * 25f + 60f,
-                transcript    = mockTranscripts.random()
-            )
-        }
     }
 
     private fun generateReport(teacher: TeacherProfile, recordings: List<RecordingEntry>): TeacherDetailReport {
@@ -287,14 +291,27 @@ class TeacherAnalysisViewModel @Inject constructor(
             )
         }
 
-        val avgScore      = recordings.map { it.score }.average().toFloat()
-        val avgEngagement = recordings.map { it.engagementScore }.average().toFloat()
-        val avgClarity    = recordings.map { it.clarityScore }.average().toFloat()
-        val avgBoard      = recordings.map { it.boardUsageScore }.average().toFloat()
+        val scored = recordings.filter { it.status == "COMPLETED" }
+        if (scored.isEmpty()) {
+            return TeacherDetailReport(
+                teacherId       = teacher.id,
+                totalRecordings = 0,
+                avgOverallScore = 0f, avgEngagement = 0f, avgClarity = 0f, avgBoardUsage = 0f,
+                trend           = "N/A",
+                strengths       = emptyList(),
+                growthAreas     = emptyList(),
+                recommendations = emptyList(),
+                analysisLevel   = teacher.analysisLevel
+            )
+        }
+        val avgScore      = scored.map { it.score }.average().toFloat()
+        val avgEngagement = scored.map { it.engagementScore }.average().toFloat()
+        val avgClarity    = scored.map { it.clarityScore }.average().toFloat()
+        val avgBoard      = scored.map { it.boardUsageScore }.average().toFloat()
 
-        val trend = if (recordings.size >= 2) {
-            val latest = recordings.take(3).map { it.score }.average()
-            val earlier = recordings.drop(recordings.size / 2).map { it.score }.average()
+        val trend = if (scored.size >= 2) {
+            val latest = scored.take(3).map { it.score }.average()
+            val earlier = scored.drop(scored.size / 2).map { it.score }.average()
             when {
                 latest > earlier + 2f -> "IMPROVING"
                 latest < earlier - 2f -> "DECLINING"
@@ -302,58 +319,24 @@ class TeacherAnalysisViewModel @Inject constructor(
             }
         } else "STABLE"
 
-        // More detailed recommendations for higher levels
-        val recommendations = when (teacher.analysisLevel) {
-            AnalysisLevel.EXPERT -> listOf(
-                "Implement Bloom's Taxonomy levels 4-6 more consistently",
-                "Consider peer teaching segments to reinforce mastery",
-                "Your pacing is excellent — mentor junior faculty",
-                "Explore flipped classroom techniques for advanced topics"
-            )
-            AnalysisLevel.ADVANCED -> listOf(
-                "Increase Q&A frequency — target every 12 minutes",
-                "Board diagrams are strong; add colour-coding for clarity",
-                "Student engagement dips after 40-min mark — add break activity"
-            )
-            AnalysisLevel.INTERMEDIATE -> listOf(
-                "Use more open-ended questions to boost engagement",
-                "Vary your pacing — slow down during complex topics",
-                "Upload more sessions to unlock advanced AI analysis"
-            )
-            AnalysisLevel.BASIC -> listOf(
-                "Great start! Upload 2 more sessions to unlock richer insights",
-                "Focus on clear board writing and student eye contact",
-                "Try to explain examples with real-world context"
-            )
-        }
+        // Strengths, growth areas and recommendations come from the AI report of the newest
+        // analysed recordings (they used to be fixed text).
+        val reports = scored.mapNotNull { reportsById[it.id] }
+        val recommendations = reports.flatMap { it.recommendations }.distinct().take(5)
+            .ifEmpty { reports.flatMap { it.weaknesses }.distinct().take(3) }
 
         return TeacherDetailReport(
             teacherId       = teacher.id,
-            totalRecordings = recordings.size,
+            totalRecordings = scored.size,
             avgOverallScore = avgScore,
             avgEngagement   = avgEngagement,
             avgClarity      = avgClarity,
             avgBoardUsage   = avgBoard,
             trend           = trend,
-            strengths = listOf(
-                "Consistent lesson structure across sessions",
-                "Good use of visual aids and board writing",
-                "Clear articulation and subject expertise"
-            ),
-            growthAreas = listOf(
-                "Student interaction could be more frequent",
-                "Lesson pacing varies across sessions"
-            ),
+            strengths       = reports.flatMap { it.strengths }.distinct().take(5),
+            growthAreas     = reports.flatMap { it.weaknesses }.distinct().take(5),
             recommendations = recommendations,
             analysisLevel   = teacher.analysisLevel
         )
     }
-
-    private val mockTranscripts = listOf(
-        "Today we'll explore the concept of derivatives and their real-world applications.",
-        "As you can see on the board, the quadratic formula gives us the roots of any second-degree equation.",
-        "Let's break down Newton's second law — force equals mass times acceleration.",
-        "The French Revolution of 1789 was a turning point in European history.",
-        "We'll now derive the formula for kinetic energy from first principles."
-    )
 }

@@ -8,6 +8,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.edge.smartboard.models.AudioState
 import com.edge.smartboard.repository.EdgeRepository
+import com.edge.smartboard.worker.UploadWorker
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,23 @@ class AudioViewModel @Inject constructor(
 
     private val _audioState = MutableStateFlow(AudioState())
     val audioState: StateFlow<AudioState> = _audioState.asStateFlow()
+
+    /** Upload of the last recording to the server: queued, uploading, uploaded or failed. */
+    private val _uploadStatus = MutableStateFlow<String?>(null)
+    val uploadStatus: StateFlow<String?> = _uploadStatus.asStateFlow()
+
+    /** Subject sent with the recording; pre-filled from the account. */
+    private val _subject = MutableStateFlow("")
+    val subject: StateFlow<String> = _subject.asStateFlow()
+    fun setSubject(value: String) { _subject.value = value }
+
+    private var uploadWatchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.getCurrentUser()?.subject?.let { if (_subject.value.isBlank()) _subject.value = it }
+        }
+    }
 
     private val SAMPLE_RATE   = 16000
     private val CHANNEL_IN    = AudioFormat.CHANNEL_IN_MONO
@@ -91,12 +111,15 @@ class AudioViewModel @Inject constructor(
     fun stopRecording() {
         _audioState.value = _audioState.value.copy(isRecording = false, isPaused = false)
         timerJob?.cancel()
-        recordingJob?.cancel()
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
-        // Auto-save as WAV
-        viewModelScope.launch(Dispatchers.IO) { saveWav() }
+        viewModelScope.launch(Dispatchers.IO) {
+            // Let the read loop finish its last buffer and close the file before the
+            // microphone is released and the WAV is written (they used to race).
+            recordingJob?.join()
+            try { audioRecord?.stop() } catch (e: Exception) { }
+            audioRecord?.release()
+            audioRecord = null
+            saveWav()   // writes the WAV and queues the upload to the server
+        }
     }
 
     // ── Internal ──────────────────────────────────────────────────
@@ -176,9 +199,67 @@ class AudioViewModel @Inject constructor(
             viewModelScope.launch {
                 _audioState.value = _audioState.value.copy(savedFilePath = wavFile.absolutePath)
             }
+            queueUpload(wavFile)
         } catch (e: Exception) {
             viewModelScope.launch {
                 _audioState.value = _audioState.value.copy(savedFilePath = "ERROR: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Sends the recording to the server like a board capture without frames: a zip with audio.wav.
+     * The server then runs the audio and reasoning stages (vision is skipped) and files a report.
+     */
+    private fun queueUpload(wavFile: File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val stamp = System.currentTimeMillis()
+                val zip = File(wavFile.parentFile, "audio_$stamp.zip")
+                java.util.zip.ZipOutputStream(FileOutputStream(zip)).use { zos ->
+                    zos.putNextEntry(java.util.zip.ZipEntry("audio.wav"))
+                    wavFile.inputStream().use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+                val user = repository.getCurrentUser()
+                val meta = org.json.JSONObject().apply {
+                    put("teacherName", user?.name.orEmpty())
+                    put("subject", _subject.value.trim().ifBlank { "General" })
+                    put("department", user?.department.orEmpty())
+                    put("durationSeconds", _audioState.value.durationMs / 1000L)
+                    put("source", "audio_only")
+                    put("hasAudio", true)
+                }.toString()
+                val sessionId = "SID-A$stamp"
+                UploadWorker.enqueue(appContext, sessionId, zip.absolutePath, meta)
+                followUpload(sessionId)
+            } catch (e: Exception) {
+                _uploadStatus.value = "Could not prepare the upload: ${e.message}"
+            }
+        }
+    }
+
+    private fun followUpload(sessionId: String) {
+        uploadWatchJob?.cancel()
+        uploadWatchJob = viewModelScope.launch {
+            val workManager = WorkManager.getInstance(appContext)
+            while (true) {
+                val info = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork(UploadWorker.uniqueName(sessionId)).get().firstOrNull()
+                }
+                if (info != null) {
+                    _uploadStatus.value = when (info.state) {
+                        WorkInfo.State.ENQUEUED  -> if (info.runAttemptCount == 0) "Upload queued (waiting for network)..."
+                                                    else "Upload failed, retrying soon..."
+                        WorkInfo.State.RUNNING   -> "Uploading $sessionId to the server..."
+                        WorkInfo.State.SUCCEEDED -> "Uploaded $sessionId. The server is analysing it; the report appears under Reports and History."
+                        WorkInfo.State.FAILED    -> "Upload failed: " + (info.outputData.getString(UploadWorker.KEY_ERROR) ?: "check the server")
+                        WorkInfo.State.BLOCKED   -> "Upload waiting..."
+                        WorkInfo.State.CANCELLED -> "Upload cancelled"
+                    }
+                    if (info.state.isFinished) break
+                }
+                delay(1_000L)
             }
         }
     }
@@ -221,6 +302,7 @@ class AudioViewModel @Inject constructor(
         super.onCleared()
         timerJob?.cancel()
         recordingJob?.cancel()
+        uploadWatchJob?.cancel()
         audioRecord?.release()
         audioRecord = null
     }

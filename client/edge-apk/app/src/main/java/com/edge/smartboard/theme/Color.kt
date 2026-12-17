@@ -1,6 +1,18 @@
 package com.edge.smartboard.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+
+/**
+ * Which palette the theme-aware colours below return. EdgeSmartboardTheme keeps it in step with the
+ * Light / Dark / Auto setting. It is snapshot state, so every screen that reads one of these colours
+ * redraws when the theme changes (screens use these names directly instead of MaterialTheme colours).
+ */
+object AppPalette {
+    var isDark by mutableStateOf(true)
+}
 
 // ── Primary Palette ──────────────────────────────────────
 val NeonBlue        = Color(0xFF00B8FF)
@@ -10,16 +22,28 @@ val EmeraldDark     = Color(0xFF00A152)
 val NeonPurple      = Color(0xFF7C4DFF)
 val NeonPurpleDark  = Color(0xFF512DA8)
 
-// ── Backgrounds ──────────────────────────────────────────
-val BackgroundDark  = Color(0xFF050A14)
-val SurfaceDark     = Color(0xFF0D1826)
-val CardDark        = Color(0xFF111F33)
-val CardDarker      = Color(0xFF0A1422)
+// ── Fixed dark palette (used by the colour schemes) ──────
+val DarkBackgroundColor = Color(0xFF050A14)
+val DarkSurfaceColor    = Color(0xFF0D1826)
+val DarkCardColor       = Color(0xFF111F33)
+val DarkCardDarkerColor = Color(0xFF0A1422)
+val DarkGlassSurface    = Color(0x1A00B8FF)
+val DarkGlassBorder     = Color(0x3300B8FF)
+val DarkGlassWhite      = Color(0x0DFFFFFF)
+val DarkTextPrimary     = Color(0xFFE8F4FD)
+val DarkTextSecondary   = Color(0xFF7A9BB5)
+val DarkTextDisabled    = Color(0xFF3A5168)
+
+// ── Theme-aware colours (dark or light, following the theme setting) ──
+val BackgroundDark: Color get() = if (AppPalette.isDark) DarkBackgroundColor else LightBackground
+val SurfaceDark: Color    get() = if (AppPalette.isDark) DarkSurfaceColor else LightSurface
+val CardDark: Color       get() = if (AppPalette.isDark) DarkCardColor else LightCard
+val CardDarker: Color     get() = if (AppPalette.isDark) DarkCardDarkerColor else LightCardAlt
 
 // ── Glass / Overlay ───────────────────────────────────────
-val GlassSurface    = Color(0x1A00B8FF)
-val GlassBorder     = Color(0x3300B8FF)
-val GlassWhite      = Color(0x0DFFFFFF)
+val GlassSurface: Color get() = if (AppPalette.isDark) DarkGlassSurface else LightGlassSurface
+val GlassBorder: Color  get() = if (AppPalette.isDark) DarkGlassBorder else LightGlassBorder
+val GlassWhite: Color   get() = if (AppPalette.isDark) DarkGlassWhite else Color(0x0D000000)
 
 // ── Accent ───────────────────────────────────────────────
 val AccentGold      = Color(0xFFFFD600)
@@ -27,9 +51,9 @@ val AccentRed       = Color(0xFFFF1744)
 val AccentOrange    = Color(0xFFFF6D00)
 
 // ── Text ──────────────────────────────────────────────────
-val TextPrimary     = Color(0xFFE8F4FD)
-val TextSecondary   = Color(0xFF7A9BB5)
-val TextDisabled    = Color(0xFF3A5168)
+val TextPrimary: Color   get() = if (AppPalette.isDark) DarkTextPrimary else LightTextPrimary
+val TextSecondary: Color get() = if (AppPalette.isDark) DarkTextSecondary else LightTextSecondary
+val TextDisabled: Color  get() = if (AppPalette.isDark) DarkTextDisabled else LightTextDisabled
 val TextOnNeon      = Color(0xFF000814)
 
 // ── Status ───────────────────────────────────────────────

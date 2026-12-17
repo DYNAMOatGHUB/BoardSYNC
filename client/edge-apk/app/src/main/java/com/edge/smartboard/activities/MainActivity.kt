@@ -32,6 +32,7 @@ import androidx.navigation.navArgument
 import com.edge.smartboard.navigation.*
 import com.edge.smartboard.theme.*
 import com.edge.smartboard.ui.aistatus.AiStatusScreen
+import com.edge.smartboard.ui.admin.AdminDashboardScreen
 import com.edge.smartboard.ui.audio.AudioScreen
 import com.edge.smartboard.ui.capture.CaptureScreen
 import com.edge.smartboard.ui.dashboard.DashboardScreen
@@ -188,21 +189,31 @@ fun EdgeSmartboardApp() {
                 route = Screen.Reports.route,
                 arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
             ) { back ->
-                ReportsScreen(sessionId = back.arguments?.getString("sessionId") ?: "all")
+                ReportsScreen(
+                    sessionId = back.arguments?.getString("sessionId") ?: "all",
+                    onLive = { navController.navigate(Screen.LiveProcess.createRoute(it)) }
+                )
             }
 
             composable(Screen.History.route) {
                 HistoryScreen(
-                    onSessionClick = { navController.navigate(Screen.Session.createRoute(it)) }
+                    onSessionClick = { navController.navigate(Screen.Reports.createRoute(it)) }
                 )
             }
 
             composable(Screen.Notifications.route) {
-                NotificationsScreen()
+                NotificationsScreen(
+                    onOpenReport = { navController.navigate(Screen.Reports.createRoute(it)) }
+                )
+            }
+
+            composable(Screen.Admin.route) {
+                AdminDashboardScreen()
             }
 
             composable(Screen.Settings.route) {
                 SettingsScreen(
+                    onOpenAdmin = { navController.navigate(Screen.Admin.route) },
                     onLogout = {
                         authViewModel.logout()
                         navController.navigate(Screen.Login.route) {
@@ -214,7 +225,8 @@ fun EdgeSmartboardApp() {
 
             composable(Screen.TeacherAnalysis.route) {
                 TeacherAnalysisScreen(
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onOpenReport = { navController.navigate(Screen.Reports.createRoute(it)) }
                 )
             }
         }

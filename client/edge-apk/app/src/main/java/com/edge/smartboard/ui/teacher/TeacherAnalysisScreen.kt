@@ -35,6 +35,7 @@ import java.util.*
 @Composable
 fun TeacherAnalysisScreen(
     onBack: () -> Unit,
+    onOpenReport: (String) -> Unit = {},
     viewModel: TeacherAnalysisViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -45,12 +46,14 @@ fun TeacherAnalysisScreen(
                 state    = state,
                 onSelect = viewModel::selectTeacher,
                 onAdd    = { viewModel.setShowAddTeacher(true) },
+                onRefresh = viewModel::refresh,
                 onBack   = onBack
             )
         } else {
             TeacherDetailView(
                 state    = state,
                 onUpload = { file -> viewModel.uploadRecording(state.selectedTeacher!!, file) },
+                onOpenReport = onOpenReport,
                 onBack   = viewModel::clearSelection
             )
         }
@@ -58,6 +61,7 @@ fun TeacherAnalysisScreen(
         // Add-teacher dialog
         if (state.showAddTeacher) {
             AddTeacherDialog(
+                error     = state.addTeacherError,
                 onConfirm = viewModel::addTeacher,
                 onDismiss = { viewModel.setShowAddTeacher(false) }
             )
@@ -71,6 +75,7 @@ private fun TeacherListView(
     state: TeacherAnalysisUiState,
     onSelect: (TeacherProfile) -> Unit,
     onAdd: () -> Unit,
+    onRefresh: () -> Unit,
     onBack: () -> Unit
 ) {
     Column(
@@ -89,10 +94,17 @@ private fun TeacherListView(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Teacher Analysis", style = MaterialTheme.typography.headlineMedium,
                     color = TextPrimary, fontWeight = FontWeight.Bold)
-                Text("Upload & analyse teaching recordings", style = MaterialTheme.typography.bodySmall,
+                Text("Scores from every recording analysed on the server", style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary)
             }
-            Box(
+            if (state.isLoading) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, "Refresh", tint = NeonBlue)
+                }
+            }
+            if (state.isAdmin) Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(listOf(NeonBlue, NeonPurple)))
@@ -117,7 +129,18 @@ private fun TeacherListView(
         }
 
         // Teacher cards
+        state.loadError?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = AccentRed)
+        }
+
         SectionHeader("Teachers (${state.teachers.size})")
+        if (state.teachers.isEmpty() && !state.isLoading) {
+            Text(
+                if (state.isAdmin) "No teachers yet. Tap Add to create a teacher login, or record a lecture."
+                else "No recordings yet. Record a lecture on the Capture tab.",
+                style = MaterialTheme.typography.bodyMedium, color = TextSecondary
+            )
+        }
         state.teachers.forEach { teacher ->
             TeacherCard(teacher = teacher, onClick = { onSelect(teacher) })
         }
@@ -220,6 +243,7 @@ private fun MiniStat(value: String, label: String, color: Color) {
 private fun TeacherDetailView(
     state: TeacherAnalysisUiState,
     onUpload: (File) -> Unit,
+    onOpenReport: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val teacher    = state.selectedTeacher ?: return
@@ -285,6 +309,9 @@ private fun TeacherDetailView(
         AnimatedVisibility(visible = state.isUploading || state.isAnalyzing) {
             ProgressCard(state)
         }
+        state.uploadError?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = AccentRed)
+        }
 
         // Level + next-level progress
         SectionHeader("Analysis Level")
@@ -307,7 +334,7 @@ private fun TeacherDetailView(
             EmptyRecordingsCard()
         } else {
             state.recordings.forEach { rec ->
-                RecordingRow(rec)
+                RecordingRow(rec, onClick = { onOpenReport(rec.id) })
             }
         }
 
@@ -435,9 +462,9 @@ private fun PerformanceSummaryCard(report: TeacherDetailReport) {
             }
             HorizontalDivider(color = GlassBorder)
             // Sub scores
-            ScoreRow("Engagement",  report.avgEngagement, NeonBlue)
-            ScoreRow("Voice Clarity", report.avgClarity, EmeraldGreen)
-            ScoreRow("Board Usage", report.avgBoardUsage, NeonPurple)
+            ScoreRow("Lesson coverage", report.avgEngagement, NeonBlue)
+            ScoreRow("Clarity", report.avgClarity, EmeraldGreen)
+            ScoreRow("Examples & visuals", report.avgBoardUsage, NeonPurple)
         }
     }
 }
@@ -488,23 +515,18 @@ private fun EmptyRecordingsCard() {
         ) {
             Icon(Icons.Default.VideoLibrary, null, tint = TextDisabled, modifier = Modifier.size(48.dp))
             Text("No recordings yet", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
-            Text("Tap Upload to add the first recording",
+            Text("Record a lecture on the Capture tab, or tap Upload Video",
                 style = MaterialTheme.typography.bodySmall, color = TextDisabled)
         }
     }
 }
 
 @Composable
-private fun RecordingRow(rec: RecordingEntry) {
+private fun RecordingRow(rec: RecordingEntry, onClick: () -> Unit) {
     val levelColor = Color(rec.analysisLevel.color)
     val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
     val mins = rec.durationSeconds / 60
-    val size = when {
-        rec.fileSizeBytes < 1024 * 1024       -> "${rec.fileSizeBytes / 1024} KB"
-        else -> "%.1f MB".format(rec.fileSizeBytes / 1024.0 / 1024.0)
-    }
-
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth().clickable { onClick() }) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
@@ -517,12 +539,18 @@ private fun RecordingRow(rec: RecordingEntry) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(rec.filename, style = MaterialTheme.typography.labelMedium,
                     color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${mins}m · $size · ${sdf.format(Date(rec.uploadedAt))}",
+                Text("${mins}m · ${sdf.format(Date(rec.uploadedAt))} · tap for report",
                     style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("%.1f%%".format(rec.score), style = MaterialTheme.typography.titleSmall,
-                    color = levelColor, fontWeight = FontWeight.Bold)
+                when (rec.status) {
+                    "COMPLETED" -> Text("%.1f%%".format(rec.score), style = MaterialTheme.typography.titleSmall,
+                        color = levelColor, fontWeight = FontWeight.Bold)
+                    "FAILED" -> Text("Failed", style = MaterialTheme.typography.titleSmall,
+                        color = AccentRed, fontWeight = FontWeight.Bold)
+                    else -> Text("Analysing…", style = MaterialTheme.typography.titleSmall,
+                        color = AccentGold, fontWeight = FontWeight.Bold)
+                }
                 Text(rec.analysisLevel.label, style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary)
             }
@@ -548,19 +576,39 @@ private fun copyUriToCache(context: Context, uri: Uri): File? {
 
 @Composable
 private fun AddTeacherDialog(
-    onConfirm: (String, String, String) -> Unit,
+    error: String?,
+    onConfirm: (String, String, String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name       by remember { mutableStateOf("") }
+    var email      by remember { mutableStateOf("") }
+    var password   by remember { mutableStateOf("") }
     var subject    by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = GlassSurface,
+        containerColor = SurfaceDark,
         title = { Text("Add Teacher", color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Creates a teacher login. The teacher signs in on the board with this email and password.",
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it.trim() },
+                    label = { Text("Email (login)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it },
+                    label = { Text("Password (min 6 characters)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
                     label = { Text("Full Name") },
@@ -583,6 +631,7 @@ private fun AddTeacherDialog(
                         focusedTextColor   = TextPrimary, unfocusedTextColor = TextPrimary
                     )
                 )
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AccentRed) }
                 OutlinedTextField(
                     value = department, onValueChange = { department = it },
                     label = { Text("Department") },
@@ -601,8 +650,8 @@ private fun AddTeacherDialog(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(Brush.linearGradient(listOf(NeonBlue, NeonPurple)))
-                    .clickable(enabled = name.isNotBlank() && subject.isNotBlank() && department.isNotBlank()) {
-                        onConfirm(name.trim(), subject.trim(), department.trim())
+                    .clickable(enabled = name.isNotBlank() && email.contains("@") && password.length >= 6 && subject.isNotBlank()) {
+                        onConfirm(name.trim(), email.trim(), password, subject.trim(), department.trim())
                     }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {

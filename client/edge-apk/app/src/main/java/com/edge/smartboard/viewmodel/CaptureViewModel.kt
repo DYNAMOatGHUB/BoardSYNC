@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.edge.smartboard.models.LectureInfo
 import com.edge.smartboard.models.RecordingState
 import com.edge.smartboard.repository.EdgeRepository
 import com.edge.smartboard.ui.capture.ScreenCaptureService
@@ -38,6 +39,27 @@ class CaptureViewModel @Inject constructor(
 
     private var pollingJob: Job? = null
     private var uploadWatchJob: Job? = null
+
+    /** Teacher / subject / topic for the next recording. Pre-filled from the logged-in account. */
+    private val _lectureInfo = MutableStateFlow(LectureInfo())
+    val lectureInfo: StateFlow<LectureInfo> = _lectureInfo.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val user = repository.getCurrentUser()
+            if (user != null && _lectureInfo.value.teacherName.isBlank()) {
+                _lectureInfo.value = _lectureInfo.value.copy(
+                    teacherName = if (user.role == "teacher") user.name else "",
+                    subject     = user.subject.orEmpty(),
+                    department  = user.department.orEmpty()
+                )
+            }
+        }
+    }
+
+    fun setLectureInfo(info: LectureInfo) {
+        _lectureInfo.value = info
+    }
     private var projectionData: Intent? = null
     private var projectionResultCode: Int = 0
 
@@ -60,6 +82,14 @@ class CaptureViewModel @Inject constructor(
         val intent = Intent(appContext, ScreenCaptureService::class.java).apply {
             putExtra("resultCode", projectionResultCode)
             putExtra("data", data)
+            val info = _lectureInfo.value
+            putExtra(ScreenCaptureService.EXTRA_METADATA, org.json.JSONObject().apply {
+                put("teacherName", info.teacherName.trim())
+                put("subject", info.subject.trim())
+                put("topic", info.topic.trim())
+                put("classRoom", info.classRoom.trim())
+                put("department", info.department.trim())
+            }.toString())
         }
         ScreenCaptureService.savedFilePath = null   // so stopRecording() can tell when the new zip is ready
         ScreenCaptureService.lastError = null

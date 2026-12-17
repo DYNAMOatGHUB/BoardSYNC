@@ -55,7 +55,7 @@ fun GradientButton(
 fun StatRow(
     label: String,
     value: String,
-    valueColor: Color = Color.White
+    valueColor: Color = com.edge.smartboard.theme.TextPrimary
 ) {
     Row(
         modifier = Modifier
@@ -65,7 +65,7 @@ fun StatRow(
     ) {
         Text(
             text = label,
-            color = Color.Gray,
+            color = com.edge.smartboard.theme.TextSecondary,
             fontSize = 14.sp
         )
         Text(

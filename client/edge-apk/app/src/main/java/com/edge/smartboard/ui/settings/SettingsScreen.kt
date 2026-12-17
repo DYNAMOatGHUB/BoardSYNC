@@ -22,21 +22,28 @@ import com.edge.smartboard.theme.LocalThemeManager
 import com.edge.smartboard.theme.ThemeMode
 import com.edge.smartboard.ui.dashboard.GlassCard
 import com.edge.smartboard.ui.dashboard.SectionHeader
+import com.edge.smartboard.models.UserInfo
 import com.edge.smartboard.viewmodel.AuthViewModel
+import com.edge.smartboard.viewmodel.SettingsViewModel
 
 @Composable
 fun SettingsScreen(
     onLogout: () -> Unit,
-    authViewModel: AuthViewModel = hiltViewModel()
+    onOpenAdmin: () -> Unit = {},
+    authViewModel: AuthViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val savedUrl by authViewModel.serverUrl.collectAsStateWithLifecycle()
     var serverUrl       by remember(savedUrl) { mutableStateOf(savedUrl) }
-    var apiKey          by remember { mutableStateOf("") }
-    var captureFps      by remember { mutableStateOf(1f) }
-    var captureRes      by remember { mutableStateOf("1080p") }
-    var autoUpload      by remember { mutableStateOf(true) }
-    var backgroundSync  by remember { mutableStateOf(true) }
+    val user            by settingsViewModel.currentUser.collectAsStateWithLifecycle()
+    val captureRes      by settingsViewModel.quality.collectAsStateWithLifecycle()
+    val captureFps      by settingsViewModel.fps.collectAsStateWithLifecycle()
+    val wifiOnly        by settingsViewModel.wifiOnly.collectAsStateWithLifecycle()
+    val localBytes      by settingsViewModel.localBytes.collectAsStateWithLifecycle()
+    val message         by settingsViewModel.message.collectAsStateWithLifecycle()
     var showAbout       by remember { mutableStateOf(false) }
+    var showPassword    by remember { mutableStateOf(false) }
+    var confirmDelete   by remember { mutableStateOf(false) }
 
     val themeManager   = LocalThemeManager.current
 
@@ -56,7 +63,23 @@ fun SettingsScreen(
         )
 
         // Profile card
-        ProfileCard()
+        ProfileCard(user)
+
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = NeonBlue)
+        }
+
+        // Account
+        SectionHeader("Account")
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsRow(Icons.Default.Lock, "Change password", "Set a new password for this login", NeonBlue) { showPassword = true }
+                if (user?.role == "admin") {
+                    SettingsRow(Icons.Default.AdminPanelSettings, "Admin dashboard",
+                        "School statistics and teacher accounts", NeonPurple) { onOpenAdmin() }
+                }
+            }
+        }
 
         // Server config
         SectionHeader("Server Configuration")
@@ -95,10 +118,11 @@ fun SettingsScreen(
         SectionHeader("Capture Settings")
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Frame Rate: ${captureFps.toInt()} FPS", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                Text("Frames checked per second: $captureFps (only frames where the board changed are kept)",
+                    style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 Slider(
-                    value = captureFps,
-                    onValueChange = { captureFps = it },
+                    value = captureFps.toFloat(),
+                    onValueChange = { settingsViewModel.setFps(Math.round(it)) },
                     valueRange = 1f..5f,
                     steps = 3,
                     colors = SliderDefaults.colors(
@@ -107,12 +131,12 @@ fun SettingsScreen(
                         inactiveTrackColor = CardDarker
                     )
                 )
-                // Capture resolution
+                Text("Capture resolution", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("720p", "1080p", "4K").forEach { res ->
+                    listOf("720p", "1080p", "Native").forEach { res ->
                         FilterChip(
                             selected = captureRes == res,
-                            onClick  = { captureRes = res },
+                            onClick  = { settingsViewModel.setQuality(res) },
                             label    = { Text(res) },
                             colors   = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NeonBlue,
@@ -121,6 +145,8 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Text("Applies to the next recording. Higher resolution reads small board text better but uploads more data.",
+                    style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
         }
 
@@ -149,13 +175,13 @@ fun SettingsScreen(
             }
         }
 
-        // Sync options
-        SectionHeader("Sync & Upload")
+        // Upload options
+        SectionHeader("Upload")
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(4.dp)) {
-                ToggleRow("Auto Upload", "Automatically upload completed sessions", autoUpload) { autoUpload = it }
-                HorizontalDivider(color = GlassBorder, thickness = 1.dp)
-                ToggleRow("Background Sync", "Sync in background when on Wi-Fi", backgroundSync) { backgroundSync = it }
+                ToggleRow("Upload on Wi-Fi only", "Wait for Wi-Fi or Ethernet before sending recordings (applies to new recordings)", wifiOnly) {
+                    settingsViewModel.setWifiOnly(it)
+                }
             }
         }
 
@@ -163,8 +189,11 @@ fun SettingsScreen(
         SectionHeader("Storage")
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsRow(Icons.Default.Storage, "Storage Manager", "View and manage stored sessions", NeonBlue) {}
-                SettingsRow(Icons.Default.DeleteSweep, "Delete All Sessions", "Clear all local session data", AccentRed) {}
+                SettingsRow(Icons.Default.Storage, "Recordings on this board",
+                    "%.1f MB not yet uploaded or failed (uploaded ones are removed automatically)".format(localBytes / 1024.0 / 1024.0),
+                    NeonBlue) { settingsViewModel.refreshStorage() }
+                SettingsRow(Icons.Default.DeleteSweep, "Delete local recordings",
+                    "Frees space; recordings still waiting to upload are lost", AccentRed) { confirmDelete = true }
             }
         }
 
@@ -177,8 +206,8 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(start = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Edge Smartboard AI", color = NeonBlue, fontWeight = FontWeight.Bold)
                         Text("Built with Jetpack Compose + MVVM", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-                        Text("CameraX • MediaProjection • WorkManager", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-                        Text("Hilt • Room • Retrofit • ExoPlayer", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        Text("MediaProjection • WorkManager • Hilt • Retrofit", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        Text("Server: ${savedUrl.ifBlank { "default" }}", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -204,10 +233,61 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(80.dp))
     }
+
+    if (showPassword) {
+        ChangePasswordDialog(
+            onSave = { old, new -> settingsViewModel.changePassword(old, new) { ok -> if (ok) showPassword = false } },
+            onDismiss = { showPassword = false }
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = SurfaceDark,
+            title = { Text("Delete local recordings?", color = TextPrimary) },
+            text = { Text("Recordings on this board that have not reached the server yet will be lost. Reports already on the server are kept.", color = TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = { settingsViewModel.deleteLocalRecordings(); confirmDelete = false }) {
+                    Text("Delete", color = AccentRed)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
-fun ProfileCard() {
+private fun ChangePasswordDialog(onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var old by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val mismatch = again.isNotEmpty() && again != new
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        title = { Text("Change password", color = TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(old, { old = it }, label = { Text("Current password") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                OutlinedTextField(new, { new = it }, label = { Text("New password (min 6)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                OutlinedTextField(again, { again = it }, label = { Text("Repeat new password") }, singleLine = true,
+                    isError = mismatch,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            }
+        },
+        confirmButton = {
+            Button(enabled = old.isNotEmpty() && new.length >= 6 && new == again, onClick = { onSave(old, new) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+fun ProfileCard(user: UserInfo?) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         borderColor = NeonBlue.copy(alpha = 0.3f)
@@ -230,8 +310,12 @@ fun ProfileCard() {
             }
             Spacer(Modifier.width(16.dp))
             Column {
-                Text("Admin User", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
-                Text("admin@school.edu", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(user?.name ?: "Not signed in", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    listOfNotNull(user?.email, user?.subject?.takeIf { it.isNotBlank() }, user?.school?.takeIf { it.isNotBlank() })
+                        .joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary
+                )
                 Box(
                     modifier = Modifier
                         .padding(top = 4.dp)
@@ -240,7 +324,7 @@ fun ProfileCard() {
                         .border(1.dp, NeonPurple.copy(0.4f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("ADMIN", style = MaterialTheme.typography.labelSmall, color = NeonPurple, fontWeight = FontWeight.Bold)
+                    Text((user?.role ?: "").uppercase(), style = MaterialTheme.typography.labelSmall, color = NeonPurple, fontWeight = FontWeight.Bold)
                 }
             }
         }

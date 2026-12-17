@@ -39,6 +39,7 @@ class EdgeRepository @Inject constructor(
             if (response.isSuccessful) {
                 val body = response.body()!!
                 saveToken(body.access_token)
+                saveUser(body.user)
                 Result.success(body)
             } else if (response.code() == 401) {
                 Result.failure(Exception("Invalid Credentials"))
@@ -58,7 +59,22 @@ class EdgeRepository @Inject constructor(
         return dataStore.data.map { it[KEY_TOKEN] }.firstOrNull()
     }
 
+    private val gson = com.google.gson.Gson()
+
+    suspend fun saveUser(user: UserInfo) {
+        dataStore.edit { it[KEY_USER] = gson.toJson(user) }
+    }
+
+    /** The logged-in account (name, role, subject), as the server returned it at login. */
+    fun currentUserFlow(): Flow<UserInfo?> = dataStore.data.map { prefs ->
+        prefs[KEY_USER]?.let { runCatching { gson.fromJson(it, UserInfo::class.java) }.getOrNull() }
+    }
+
+    suspend fun getCurrentUser(): UserInfo? = currentUserFlow().firstOrNull()
+
     suspend fun logout() {
+        // Tell the server to forget the token too (ignored when offline).
+        runCatching { getToken()?.let { api.logout("Bearer $it") } }
         dataStore.edit {
             it.remove(KEY_TOKEN)
             it.remove(KEY_EMAIL)
@@ -108,16 +124,7 @@ class EdgeRepository @Inject constructor(
     }
 
     // ── Reports ───────────────────────────────────────────
-    suspend fun getReport(sessionId: String): Result<Report> {
-        return try {
-            val token = "Bearer ${getToken()}"
-            val response = api.getReport(token, sessionId)
-            if (response.isSuccessful) Result.success(response.body()!!)
-            else Result.failure(Exception("Report fetch failed: ${response.code()}"))
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    suspend fun getReport(sessionId: String): Result<Report> = call("Loading report") { api.getReport(it, sessionId) }
 
     suspend fun getLiveFrame(sessionId: String): Result<LiveFrame> {
         return try {
@@ -177,6 +184,50 @@ class EdgeRepository @Inject constructor(
             Result.failure(e)
         }
     }
+
+    /** Runs one authorised call and turns HTTP errors into a readable message (the server's "detail"). */
+    private suspend fun <T> call(what: String, block: suspend (String) -> retrofit2.Response<T>): Result<T> {
+        return try {
+            val response = block("Bearer ${getToken()}")
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                val detail = runCatching {
+                    gson.fromJson(response.errorBody()?.string(), ApiError::class.java)?.detail
+                }.getOrNull()
+                Result.failure(Exception(detail ?: "$what failed (${response.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Can't reach the server: ${e.message ?: e.javaClass.simpleName}"))
+        }
+    }
+
+    // ── Server sessions / teachers / notifications ───────
+    suspend fun getServerSessions(): Result<List<Session>> = call("Loading sessions") { api.getSessions(it) }
+
+    suspend fun getTeachers(): Result<List<TeacherSummary>> = call("Loading teachers") { api.getTeachers(it) }
+
+    suspend fun getNotifications(): Result<List<AppNotification>> =
+        call("Loading notifications") { api.getNotifications(it) }
+
+    suspend fun markNotificationsRead(): Result<SimpleResponse> =
+        call("Marking notifications read") { api.markNotificationsRead(it) }
+
+    // ── Accounts ──────────────────────────────────────────
+    suspend fun refreshCurrentUser(): Result<UserInfo> =
+        call("Loading account") { api.me(it) }.onSuccess { saveUser(it) }
+
+    suspend fun changePassword(old: String, new: String): Result<SimpleResponse> =
+        call("Changing password") { api.changePassword(it, ChangePasswordRequest(old, new)) }
+
+    suspend fun listUsers(): Result<List<UserInfo>> = call("Loading accounts") { api.listUsers(it) }
+
+    suspend fun createUser(request: CreateUserRequest): Result<UserInfo> =
+        call("Creating account") { api.createUser(it, request) }
+
+    suspend fun deleteUser(email: String): Result<SimpleResponse> =
+        call("Deleting account") { api.deleteUser(it, email) }
 
     // ── Storage utils ─────────────────────────────────────
     suspend fun getTotalSessions() = sessionDao.getTotalCount()

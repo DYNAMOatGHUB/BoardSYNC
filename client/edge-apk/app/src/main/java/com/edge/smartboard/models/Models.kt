@@ -21,7 +21,66 @@ data class UserInfo(
     val email: String,
     val school: String,
     val role: String,
-    val avatar: String? = null
+    val avatar: String? = null,
+    val department: String? = null,
+    val subject: String? = null
+)
+
+val UserInfo.isAdmin: Boolean get() = role == "admin"
+
+// ─── Accounts (admin) ────────────────────────────────────
+data class CreateUserRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+    val role: String = "teacher",
+    val department: String = "",
+    val subject: String = ""
+)
+
+data class ChangePasswordRequest(
+    val old_password: String,
+    val new_password: String
+)
+
+data class SimpleResponse(
+    val success: Boolean = false,
+    val message: String? = null
+)
+
+/** What the teacher enters before a recording; sent with the upload so the report is filed correctly. */
+data class LectureInfo(
+    val teacherName: String = "",
+    val subject: String = "",
+    val topic: String = "",
+    val classRoom: String = "",
+    val department: String = ""
+)
+
+// ─── Teachers (built by the server from accounts + sessions) ──
+data class TeacherRecording(
+    val sessionId: String = "",
+    val date: Long = 0L,
+    val subject: String? = null,
+    val topic: String? = null,
+    val status: String = "",
+    val score: Float? = null,
+    val durationSeconds: Long = 0L,
+    val imageCount: Int = 0,
+    val hasAudio: Boolean = true
+)
+
+data class TeacherSummary(
+    val id: String = "",
+    val name: String = "",
+    val email: String? = null,
+    val department: String? = null,
+    val subject: String? = null,
+    val recordings: List<TeacherRecording> = emptyList(),
+    val sessionCount: Int = 0,
+    val avgScore: Float? = null,
+    val latestScore: Float? = null,
+    val trend: Float = 0f
 )
 
 // ─── Session ─────────────────────────────────────────────
@@ -156,11 +215,13 @@ data class AppNotification(
     val title: String,
     val message: String,
     val timestamp: Long,
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    val sessionId: String? = null
 )
 
 enum class NotificationType {
-    LOW_CONFIDENCE, UPLOAD_FAILED, QUEUE_FULL, AI_FINISHED, REPORT_READY, NETWORK_LOST
+    LOW_CONFIDENCE, UPLOAD_FAILED, QUEUE_FULL, AI_FINISHED, REPORT_READY, NETWORK_LOST,
+    UPLOAD_RECEIVED, AI_FAILED
 }
 
 // ─── Admin Dashboard ─────────────────────────────────────
@@ -174,6 +235,7 @@ data class AdminDashboard(
     val uploadSuccessRate: Float = 0f,
     val weeklyData: List<Float> = emptyList(),
     val monthlyData: List<Float> = emptyList(),
+    val monthlyLabels: List<String> = emptyList(),
     val departmentData: Map<String, Float> = emptyMap()
 )
 

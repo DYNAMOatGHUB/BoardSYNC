@@ -11,10 +11,13 @@ Env vars:   EDGE_PORT=8000                   port (8100-8102 belong to the AI pi
             EDGE_ORCHESTRATOR=<path>         run_session.py (auto-detected in this repo)
             EDGE_RUN_PIPELINE=0              store uploads without processing them
 
-Default credentials (development only — change before real use):
+Accounts are stored in sessions/users.json (PBKDF2-hashed passwords). On first start it is filled
+with these development accounts — change their passwords (app: Settings, or the Admin screen) or
+delete them once real accounts exist:
   admin@edge.school   / admin123
   admin@school.edu    / admin123
   teacher@edge.school / teacher123
+Admins manage accounts in the app's Admin screen (or POST/DELETE /api/v1/users).
 """
 
 from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File as FastAPIFile, Form
@@ -67,24 +70,62 @@ def _save_tokens():
     os.replace(tmp, TOKENS_FILE)
 
 
-def hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode()).hexdigest()
+USERS_FILE = os.path.join(SESSIONS_DIR, "users.json")
+NOTIF_STATE_FILE = os.path.join(SESSIONS_DIR, "notifications_read.json")
+_users_lock = threading.Lock()
 
 
-USERS = {
-    "admin@edge.school": {
-        "id": "usr-001", "name": "Admin User", "email": "admin@edge.school",
-        "school": "Edge Academy", "role": "admin", "hashed_password": hash_pw("admin123"),
-    },
-    "admin@school.edu": {
-        "id": "usr-003", "name": "Admin User", "email": "admin@school.edu",
-        "school": "Edge Academy", "role": "admin", "hashed_password": hash_pw("admin123"),
-    },
-    "teacher@edge.school": {
-        "id": "usr-002", "name": "Dr. Smith", "email": "teacher@edge.school",
-        "school": "Edge Academy", "role": "teacher", "hashed_password": hash_pw("teacher123"),
-    },
-}
+def hash_pw(pw: str, salt: Optional[str] = None) -> str:
+    """PBKDF2-SHA256 with a per-user salt, stored as pbkdf2$<iterations>$<salt>$<hash>."""
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 200_000).hex()
+    return f"pbkdf2$200000${salt}${digest}"
+
+
+def check_pw(pw: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2$"):
+        _, iters, salt, digest = stored.split("$", 3)
+        calc = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), int(iters)).hex()
+        return secrets.compare_digest(calc, digest)
+    return secrets.compare_digest(hashlib.sha256(pw.encode()).hexdigest(), stored)   # older plain SHA-256
+
+
+def _public_user(u: dict) -> dict:
+    return {k: u.get(k, "") for k in ("id", "name", "email", "school", "role", "department", "subject")}
+
+
+def _default_users() -> dict:
+    seed = [
+        ("usr-001", "Admin User", "admin@edge.school", "admin", "admin123", "", ""),
+        ("usr-003", "Admin User", "admin@school.edu", "admin", "admin123", "", ""),
+        ("usr-002", "Dr. Smith", "teacher@edge.school", "teacher", "teacher123", "Science", "Physics"),
+    ]
+    return {email: {"id": uid, "name": name, "email": email, "school": "Edge Academy", "role": role,
+                    "department": dept, "subject": subj, "hashed_password": hash_pw(pw)}
+            for uid, name, email, role, pw, dept, subj in seed}
+
+
+def _load_users() -> dict:
+    if os.path.exists(USERS_FILE):
+        try:
+            with open(USERS_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as exc:
+            print(f"[USERS] could not read {USERS_FILE}: {exc}; using the default accounts")
+    return _default_users()
+
+
+def _save_users():
+    with _users_lock:
+        tmp = USERS_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(USERS, f, indent=2)
+        os.replace(tmp, USERS_FILE)
+
+
+USERS: dict[str, dict] = _load_users()
+if not os.path.exists(USERS_FILE):
+    _save_users()
 
 # ── Sessions, persisted to disk so a restart keeps them ─────────
 _db_lock = threading.Lock()
@@ -138,7 +179,26 @@ def get_current_user(authorization: str = Header(...)):
     token = authorization.replace("Bearer ", "").strip()
     if token not in TOKENS:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return TOKENS[token]
+    user = TOKENS[token]
+    if user.get("email") not in USERS:          # account was deleted
+        TOKENS.pop(token, None)
+        _save_tokens()
+        raise HTTPException(status_code=401, detail="Account no longer exists")
+    return user
+
+
+def require_admin(user=Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admins only")
+    return user
+
+
+def _visible(user: dict) -> list:
+    """Admins see every session; a teacher sees the sessions they recorded or that are filed under their name."""
+    if user.get("role") == "admin":
+        return SESSIONS_DB
+    return [s for s in SESSIONS_DB
+            if s.get("uploadedBy") == user.get("email") or s.get("teacherName") == user.get("name")]
 
 
 # ── Pipeline runner ──────────────────────────────────────────────
@@ -164,6 +224,8 @@ def _run_pipeline(session_id: str):
     cmd = [sys.executable, ORCHESTRATOR, "--session-dir", sdir,
            "--faculty", s.get("teacherName") or "Unknown Faculty",
            "--subject", s.get("subject") or "Unknown Subject"]
+    if s.get("topic"):
+        cmd += ["--topic", s["topic"]]
     print(f"[PIPELINE] {session_id}: {' '.join(shlex.quote(c) for c in cmd)}")
     try:
         with open(os.path.join(sdir, "orchestrator.log"), "a", encoding="utf-8") as log:
@@ -174,6 +236,7 @@ def _run_pipeline(session_id: str):
     report = _build_report(session_id)
     s["status"] = "COMPLETED" if (rc == 0 and report) else "FAILED"
     s["score"] = report["overallScore"] if report else None
+    s["finishedAt"] = _now_ms()
     _save_db()
     print(f"[PIPELINE] {session_id}: finished with status {s['status']}")
 
@@ -219,6 +282,23 @@ def _pct(v) -> float:
     return round(max(0.0, min(100.0, v)), 1)
 
 
+def _speaking_time_pct(session_id: str) -> float:
+    """Share of the lecture the teacher was speaking, from the transcript's utterance times."""
+    tr = _read_json(os.path.join(_session_dir(session_id), "transcript.json")) or {}
+    spoken, last_end = 0.0, 0.0
+    for u in tr.get("utterances") or []:
+        try:
+            start, end = float(u.get("start", 0)), float(u.get("end", 0))
+        except (TypeError, ValueError):
+            continue
+        if end > start:
+            spoken += end - start
+            last_end = max(last_end, end)
+    s = _find_session(session_id) or {}
+    total = max(float(s.get("durationSeconds") or 0), last_end)
+    return round(min(100.0, spoken / total * 100), 1) if total > 0 else 0.0
+
+
 def _build_report(session_id: str) -> Optional[dict]:
     ev = _read_json(os.path.join(_session_dir(session_id), "evaluation_report.json"))
     if not ev:
@@ -238,8 +318,8 @@ def _build_report(session_id: str) -> Optional[dict]:
             "sessionId": session_id,
             "overallScore": overall,
             "lessonCoverage": coverage,
-            "studentEngagement": 0.0,      # engagement agent gives text, not a number
-            "speakingTime": 0.0,
+            "studentEngagement": 0.0,      # engagement agent gives text, not a number (app hides 0 = not measured)
+            "speakingTime": _speaking_time_pct(session_id),
             "boardUsage": 0.0,
             "visualTeachingScore": examples,
             "voiceClarity": clarity,
@@ -256,7 +336,7 @@ def _build_report(session_id: str) -> Optional[dict]:
     return {
         "sessionId": session_id,
         "overallScore": overall,
-        "lessonCoverage": 0.0, "studentEngagement": 0.0, "speakingTime": 0.0, "boardUsage": 0.0,
+        "lessonCoverage": 0.0, "studentEngagement": 0.0, "speakingTime": _speaking_time_pct(session_id), "boardUsage": 0.0,
         "visualTeachingScore": 0.0, "voiceClarity": 0.0, "curriculumAlignment": 0.0,
         "strengths": ev.get("strengths", []),
         "weaknesses": ev.get("areas_for_improvement", []),
@@ -279,22 +359,106 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class CreateUserRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: str = "teacher"
+    department: Optional[str] = ""
+    subject: Optional[str] = ""
+    school: Optional[str] = ""
+
+
 # ── Auth ─────────────────────────────────────────────────────────
 @app.post("/login")
 @app.post("/api/v1/auth/login")          # path the Android app uses
 def login(body: LoginRequest):
-    user = USERS.get(body.email)
-    if not user or user["hashed_password"] != hash_pw(body.password):
+    user = USERS.get(body.email.strip().lower()) or USERS.get(body.email)
+    if not user or not check_pw(body.password, user["hashed_password"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not user["hashed_password"].startswith("pbkdf2$"):      # upgrade an old hash on login
+        user["hashed_password"] = hash_pw(body.password)
+        _save_users()
 
     token = secrets.token_hex(32)
-    TOKENS[token] = {k: v for k, v in user.items() if k != "hashed_password"}
+    TOKENS[token] = _public_user(user)
     _save_tokens()
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {k: user[k] for k in ("id", "name", "email", "school", "role")},
+    return {"access_token": token, "token_type": "bearer", "user": _public_user(user)}
+
+
+@app.post("/api/v1/auth/logout")
+def logout(authorization: str = Header(...)):
+    TOKENS.pop(authorization.replace("Bearer ", "").strip(), None)
+    _save_tokens()
+    return {"success": True}
+
+
+@app.get("/api/v1/auth/me")
+def me(user=Depends(get_current_user)):
+    return _public_user(USERS[user["email"]])
+
+
+@app.post("/api/v1/auth/change-password")
+def change_password(body: ChangePasswordRequest, user=Depends(get_current_user)):
+    account = USERS[user["email"]]
+    if not check_pw(body.old_password, account["hashed_password"]):
+        raise HTTPException(status_code=400, detail="Current password is wrong")
+    if len(body.new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+    account["hashed_password"] = hash_pw(body.new_password)
+    _save_users()
+    return {"success": True, "message": "Password changed"}
+
+
+# ── Accounts (admin) ─────────────────────────────────────────────
+@app.get("/api/v1/users")
+def list_users(user=Depends(require_admin)):
+    return sorted((_public_user(u) for u in USERS.values()), key=lambda u: (u["role"], u["name"]))
+
+
+@app.post("/api/v1/users")
+def create_user(body: CreateUserRequest, user=Depends(require_admin)):
+    email = body.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=400, detail="Enter a valid email")
+    if email in USERS:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    if body.role not in ("teacher", "admin"):
+        raise HTTPException(status_code=400, detail="Role must be teacher or admin")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Enter a name")
+    USERS[email] = {
+        "id": f"usr-{secrets.token_hex(3)}", "name": body.name.strip(), "email": email,
+        "school": body.school or user.get("school", ""), "role": body.role,
+        "department": body.department or "", "subject": body.subject or "",
+        "hashed_password": hash_pw(body.password),
     }
+    _save_users()
+    return _public_user(USERS[email])
+
+
+@app.delete("/api/v1/users/{email}")
+def delete_user(email: str, user=Depends(require_admin)):
+    email = email.strip().lower()
+    if email == user["email"]:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    if email not in USERS:
+        raise HTTPException(status_code=404, detail="No such account")
+    if USERS[email]["role"] == "admin" and sum(u["role"] == "admin" for u in USERS.values()) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the last admin")
+    del USERS[email]
+    _save_users()
+    for tok in [t for t, u in TOKENS.items() if u.get("email") == email]:
+        TOKENS.pop(tok, None)
+    _save_tokens()
+    return {"success": True}
 
 
 # ── Status (real numbers where the machine can provide them) ─────
@@ -339,9 +503,10 @@ def get_status(user=Depends(get_current_user)):
 # ── Dashboard (computed from stored sessions) ────────────────────
 @app.get("/dashboard")
 def get_dashboard(user=Depends(get_current_user)):
+    SESSIONS = _visible(user)
     gpu, _ = _gpu_stats()
     today = datetime.datetime.now(datetime.timezone.utc).date()
-    scores = [s["score"] for s in SESSIONS_DB if s.get("score") is not None]
+    scores = [s["score"] for s in SESSIONS if s.get("score") is not None]
 
     def day_of(s):
         return datetime.datetime.fromtimestamp(s["date"] / 1000, datetime.timezone.utc).date()
@@ -349,11 +514,22 @@ def get_dashboard(user=Depends(get_current_user)):
     weekly = []
     for back in range(6, -1, -1):
         d = today - datetime.timedelta(days=back)
-        day_scores = [s["score"] for s in SESSIONS_DB if s.get("score") is not None and day_of(s) == d]
+        day_scores = [s["score"] for s in SESSIONS if s.get("score") is not None and day_of(s) == d]
         weekly.append(round(sum(day_scores) / len(day_scores), 1) if day_scores else 0.0)
 
+    monthly = []                      # last 6 months: (label, average score)
+    y, mth = today.year, today.month
+    for back in range(5, -1, -1):
+        yy, mm = y, mth - back
+        while mm <= 0:
+            mm += 12
+            yy -= 1
+        sc = [s["score"] for s in SESSIONS if s.get("score") is not None
+              and day_of(s).year == yy and day_of(s).month == mm]
+        monthly.append((datetime.date(yy, mm, 1).strftime("%b"), round(sum(sc) / len(sc), 1) if sc else 0.0))
+
     by_dept: dict[str, list] = {}
-    for s in SESSIONS_DB:
+    for s in SESSIONS:
         if s.get("score") is not None:
             by_dept.setdefault(s.get("department") or s.get("subject") or "General", []).append(s["score"])
 
@@ -365,18 +541,19 @@ def get_dashboard(user=Depends(get_current_user)):
             except OSError:
                 pass
 
-    done = [s for s in SESSIONS_DB if s["status"] in ("COMPLETED", "FAILED")]
+    done = [s for s in SESSIONS if s["status"] in ("COMPLETED", "FAILED")]
     ok = [s for s in done if s["status"] == "COMPLETED"]
     return {
-        "totalSessions": len(SESSIONS_DB),
-        "todaySessions": sum(1 for s in SESSIONS_DB if day_of(s) == today),
+        "totalSessions": len(SESSIONS),
+        "todaySessions": sum(1 for s in SESSIONS if day_of(s) == today),
         "avgTeachingScore": round(sum(scores) / len(scores), 1) if scores else 0.0,
         "gpuUtilization": gpu,
         "cpuUtilization": _cpu_percent(),
         "storageUsedGb": round(storage / 1024 ** 3, 2),
         "uploadSuccessRate": round(len(ok) / len(done) * 100, 1) if done else 0.0,
         "weeklyData": weekly,
-        "monthlyData": [],
+        "monthlyData": [m[1] for m in monthly],
+        "monthlyLabels": [m[0] for m in monthly],
         "departmentData": {k: round(sum(v) / len(v), 1) for k, v in by_dept.items()},
     }
 
@@ -384,13 +561,13 @@ def get_dashboard(user=Depends(get_current_user)):
 # ── Sessions ─────────────────────────────────────────────────────
 @app.get("/session")
 def list_sessions(user=Depends(get_current_user)):
-    return SESSIONS_DB
+    return sorted(_visible(user), key=lambda s: s["date"], reverse=True)
 
 
 @app.get("/session/{session_id}")
 def get_session(session_id: str, user=Depends(get_current_user)):
     s = _find_session(session_id)
-    if s is None:
+    if s is None or s not in _visible(user):
         raise HTTPException(status_code=404, detail="Session not found")
     return s
 
@@ -450,8 +627,19 @@ async def upload_session_zip(
     with open(os.path.join(sdir, "metadata.json"), "w", encoding="utf-8") as mf:
         json.dump({"sessionId": sid, "uploadedBy": user["name"], "metadata": meta}, mf, indent=2)
 
-    _register_session(sid, meta.get("teacherName") or user["name"], meta.get("subject") or "General",
-                      imageCount=frames)
+    def _int(v):
+        try:
+            return int(float(v))
+        except (TypeError, ValueError):
+            return 0
+
+    has_audio = any(os.path.exists(os.path.join(sdir, n)) for n in ("audio.wav", "audio.m4a", "audio.mp3"))
+    _register_session(sid, (meta.get("teacherName") or "").strip() or user["name"],
+                      (meta.get("subject") or "").strip() or "General",
+                      classRoom=meta.get("classRoom") or "", department=meta.get("department") or "",
+                      topic=meta.get("topic") or "", durationSeconds=_int(meta.get("durationSeconds")),
+                      source=meta.get("source") or "edge_smartboard", hasAudio=has_audio,
+                      uploadedBy=user["email"], imageCount=frames)
     _start_pipeline(sid)
     print(f"[UPLOAD] {sid}: {frames} frames stored in {sdir}")
     return {"success": True, "sessionId": sid, "message": "Upload received. Processing started."}
@@ -470,7 +658,7 @@ async def upload_session(file: UploadFile = FastAPIFile(None), user=Depends(get_
             with zipfile.ZipFile(dest) as zf:
                 zf.extractall(sdir)
             os.remove(dest)
-    _register_session(sid, user["name"], "General")
+    _register_session(sid, user["name"], "General", uploadedBy=user["email"])
     _start_pipeline(sid)
     return {"success": True, "sessionId": sid, "message": "Upload received. Processing started."}
 
@@ -508,7 +696,7 @@ async def upload_teacher_session(
             "fileSizeBytes": int(file_size_bytes or 0),
         }, mf, indent=2)
 
-    _register_session(sid, teacher_name, subject, teacherId=teacher_id,
+    _register_session(sid, teacher_name, subject, uploadedBy=user["email"], teacherId=teacher_id,
                       durationSeconds=int(duration_ms or 0) // 1000, imageCount=len(frames))
     _start_pipeline(sid)
     return {
@@ -524,13 +712,14 @@ async def upload_teacher_session(
 # ── Reports ──────────────────────────────────────────────────────
 @app.get("/reports")
 def list_reports(user=Depends(get_current_user)):
-    return [r for r in (_build_report(s["sessionId"]) for s in SESSIONS_DB) if r]
+    ordered = sorted(_visible(user), key=lambda s: s["date"], reverse=True)
+    return [r for r in (_build_report(s["sessionId"]) for s in ordered) if r]
 
 
 @app.get("/reports/{session_id}")
 def get_report(session_id: str, user=Depends(get_current_user)):
     s = _find_session(session_id)
-    if s is None:
+    if s is None or s not in _visible(user):
         raise HTTPException(status_code=404, detail="Session not found")
     report = _build_report(session_id)
     if report is None:
@@ -543,15 +732,110 @@ def get_report(session_id: str, user=Depends(get_current_user)):
 # ── History ──────────────────────────────────────────────────────
 @app.get("/history")
 def get_history(page: int = 0, limit: int = 20, user=Depends(get_current_user)):
-    ordered = sorted(SESSIONS_DB, key=lambda s: s["date"], reverse=True)
+    ordered = sorted(_visible(user), key=lambda s: s["date"], reverse=True)
     chunk = ordered[page * limit:(page + 1) * limit]
     return [{"session": s, "report": _build_report(s["sessionId"])} for s in chunk]
+
+
+# ── Teachers: one profile per teacher, built from accounts and recorded sessions ──
+@app.get("/teachers")
+def list_teachers(user=Depends(get_current_user)):
+    sessions = _visible(user)
+    profiles: dict[str, dict] = {}
+
+    def profile(name: str, acct: Optional[dict] = None) -> dict:
+        key = name.strip().lower()
+        if key not in profiles:
+            profiles[key] = {
+                "id": (acct or {}).get("id") or "t-" + hashlib.md5(key.encode()).hexdigest()[:8],
+                "name": name.strip(), "email": (acct or {}).get("email", ""),
+                "department": (acct or {}).get("department", ""), "subject": (acct or {}).get("subject", ""),
+                "recordings": [],
+            }
+        return profiles[key]
+
+    for acct in USERS.values():
+        if acct["role"] == "teacher" and (user.get("role") == "admin" or acct["email"] == user.get("email")):
+            profile(acct["name"], acct)
+    for s in sessions:
+        p = profile(s.get("teacherName") or "Unknown")
+        p["subject"] = p["subject"] or s.get("subject", "")
+        p["department"] = p["department"] or s.get("department", "")
+        p["recordings"].append({
+            "sessionId": s["sessionId"], "date": s["date"], "subject": s.get("subject", ""),
+            "topic": s.get("topic", ""), "status": s["status"], "score": s.get("score"),
+            "durationSeconds": s.get("durationSeconds", 0), "imageCount": s.get("imageCount", 0),
+            "hasAudio": s.get("hasAudio", True),
+        })
+
+    out = []
+    for p in profiles.values():
+        p["recordings"].sort(key=lambda r: r["date"], reverse=True)
+        scores = [r["score"] for r in p["recordings"] if r["score"] is not None]
+        p["sessionCount"] = len(p["recordings"])
+        p["avgScore"] = round(sum(scores) / len(scores), 1) if scores else None
+        p["latestScore"] = scores[0] if scores else None
+        p["trend"] = round(scores[0] - scores[1], 1) if len(scores) > 1 else 0.0
+        out.append(p)
+    return sorted(out, key=lambda p: p["name"].lower())
+
+
+# ── Notifications: built from what happened to the sessions ─────
+def _load_notif_state() -> dict:
+    return _read_json(NOTIF_STATE_FILE) or {}
+
+
+@app.get("/notifications")
+def list_notifications(user=Depends(get_current_user)):
+    last_read = _load_notif_state().get(user["email"], 0)
+    items = []
+    for s in _visible(user):
+        sid, who = s["sessionId"], s.get("teacherName", "")
+        items.append({"id": f"{sid}-up", "type": "UPLOAD_RECEIVED", "sessionId": sid,
+                      "title": "Recording received",
+                      "message": f"{who} · {s.get('subject', '')}: {s.get('imageCount', 0)} board frames"
+                                 f"{' + audio' if s.get('hasAudio', True) else ''}. Analysis started.",
+                      "timestamp": s["date"]})
+        if s["status"] == "COMPLETED":
+            score = s.get("score")
+            items.append({"id": f"{sid}-done", "type": "REPORT_READY", "sessionId": sid,
+                          "title": "Report ready",
+                          "message": f"{who} · {s.get('subject', '')}: score {score:.0f}/100." if score is not None
+                                     else f"{who} · {s.get('subject', '')}: the report is ready.",
+                          "timestamp": s.get("finishedAt") or s["date"]})
+            if score is not None and score < 50:
+                items.append({"id": f"{sid}-low", "type": "LOW_CONFIDENCE", "sessionId": sid,
+                              "title": "Low teaching score",
+                              "message": f"{who} scored {score:.0f}/100 in {s.get('subject', '')}. Review the report.",
+                              "timestamp": s.get("finishedAt") or s["date"]})
+        elif s["status"] == "FAILED":
+            items.append({"id": f"{sid}-fail", "type": "AI_FAILED", "sessionId": sid,
+                          "title": "Analysis failed",
+                          "message": f"{who} · {s.get('subject', '')}: the AI pipeline could not finish. "
+                                     f"See orchestrator.log in the session folder on the server.",
+                          "timestamp": s.get("finishedAt") or s["date"]})
+    items.sort(key=lambda n: n["timestamp"], reverse=True)
+    for n in items:
+        n["isRead"] = n["timestamp"] <= last_read
+    return items[:100]
+
+
+@app.post("/notifications/read")
+def mark_notifications_read(user=Depends(get_current_user)):
+    state = _load_notif_state()
+    state[user["email"]] = _now_ms()
+    tmp = NOTIF_STATE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(tmp, NOTIF_STATE_FILE)
+    return {"success": True}
 
 
 # ── Live view: latest board text and speech the pipeline has produced ──
 @app.get("/live/{session_id}")
 def get_live_frame(session_id: str, user=Depends(get_current_user)):
-    if _find_session(session_id) is None:
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
         raise HTTPException(status_code=404, detail="Session not found")
     sdir = _session_dir(session_id)
     tr = _read_json(os.path.join(sdir, "transcript.json")) or {}
@@ -600,6 +884,6 @@ if __name__ == "__main__":
     print(f"  Docs:     http://localhost:{PORT}/docs")
     print(f"  Sessions: {SESSIONS_DIR}")
     print(f"  Pipeline: {'ON -> ' + ORCHESTRATOR if RUN_PIPELINE else 'OFF (EDGE_RUN_PIPELINE=0)'}")
-    print("  Dev logins: admin@edge.school/admin123, teacher@edge.school/teacher123")
+    print(f"  Accounts: {USERS_FILE}  (first start: admin@edge.school/admin123, teacher@edge.school/teacher123)")
     print("=" * 55 + "\n")
     uvicorn.run(app, host="0.0.0.0", port=PORT, reload=False)

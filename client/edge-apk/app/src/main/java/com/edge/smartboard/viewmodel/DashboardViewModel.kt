@@ -9,7 +9,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -30,7 +32,13 @@ class DashboardViewModel @Inject constructor(
     private val _notifications = MutableStateFlow<List<AppNotification>>(emptyList())
     val notifications: StateFlow<List<AppNotification>> = _notifications.asStateFlow()
 
+    /** The logged-in account; admins get the Admin entry on the dashboard. */
+    val currentUser: StateFlow<UserInfo?> = repository.currentUserFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
+        // Logins from older app versions didn't store the account; fetch it once.
+        viewModelScope.launch { repository.refreshCurrentUser() }
         startPolling()
     }
 
@@ -56,11 +64,16 @@ class DashboardViewModel @Inject constructor(
 
         repository.getAdminDashboard().getOrNull()?.let { _adminDashboard.value = it }
 
+        // Notifications come from the server (recording received, report ready, analysis failed...)
+        repository.getNotifications().getOrNull()?.let { _notifications.value = it }
+
         _dashboardState.value = _dashboardState.value.copy(
             screenCaptureActive = ScreenCaptureService.isRunning,
             networkHealthMs     = if (statusResult.isSuccess) pingMs else 0L,
             gpuStatus           = _systemMetrics.value.gpuPercent / 100f,
-            schoolName          = if (statusResult.isSuccess) "Server connected" else "Server offline"
+            schoolName          = if (statusResult.isSuccess) "Server connected" else "Server offline",
+            notifications       = _notifications.value.count { !it.isRead },
+            aiProcessingActive  = _systemMetrics.value.queues.any { it.status == PipelineStatus.PROCESSING }
         )
     }
 
@@ -86,5 +99,11 @@ class DashboardViewModel @Inject constructor(
     fun markAllRead() {
         _notifications.value = _notifications.value.map { it.copy(isRead = true) }
         _dashboardState.value = _dashboardState.value.copy(notifications = 0)
+        viewModelScope.launch { repository.markNotificationsRead() }
+    }
+
+    /** Refresh now (pull from the Notifications or Admin screen) instead of waiting for the next poll. */
+    fun refreshNow() {
+        viewModelScope.launch { refreshDashboard() }
     }
 }

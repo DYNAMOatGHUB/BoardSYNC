@@ -13,6 +13,8 @@ fun EdgeSmartboardTheme(
     val useDark = themeManager.isDark(systemIsDark)
 
     val colorScheme = if (useDark) EdgeDarkColorScheme else EdgeLightColorScheme
+    // Screens use the theme-aware colours in Color.kt directly: keep them on the same palette.
+    if (AppPalette.isDark != useDark) AppPalette.isDark = useDark
 
     CompositionLocalProvider(LocalThemeManager provides themeManager) {
         MaterialTheme(

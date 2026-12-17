@@ -8,4 +8,8 @@
     <external-files-path
         name="external_files"
         path="." />
+    <!-- Report PDFs written for the share sheet -->
+    <cache-path
+        name="shared_reports"
+        path="reports/" />
 </paths>

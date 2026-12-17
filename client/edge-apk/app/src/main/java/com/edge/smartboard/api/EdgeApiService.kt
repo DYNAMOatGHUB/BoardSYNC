@@ -22,6 +22,42 @@ interface EdgeApiService {
         @Part("metadata") metadata: RequestBody
     ): Response<UploadResponse>
 
+    @POST("/api/v1/auth/logout")
+    suspend fun logout(@Header("Authorization") token: String): Response<SimpleResponse>
+
+    @GET("/api/v1/auth/me")
+    suspend fun me(@Header("Authorization") token: String): Response<UserInfo>
+
+    @POST("/api/v1/auth/change-password")
+    suspend fun changePassword(
+        @Header("Authorization") token: String,
+        @Body body: ChangePasswordRequest
+    ): Response<SimpleResponse>
+
+    @GET("/api/v1/users")
+    suspend fun listUsers(@Header("Authorization") token: String): Response<List<UserInfo>>
+
+    @POST("/api/v1/users")
+    suspend fun createUser(
+        @Header("Authorization") token: String,
+        @Body body: CreateUserRequest
+    ): Response<UserInfo>
+
+    @DELETE("/api/v1/users/{email}")
+    suspend fun deleteUser(
+        @Header("Authorization") token: String,
+        @Path("email") email: String
+    ): Response<SimpleResponse>
+
+    @GET("teachers")
+    suspend fun getTeachers(@Header("Authorization") token: String): Response<List<TeacherSummary>>
+
+    @GET("notifications")
+    suspend fun getNotifications(@Header("Authorization") token: String): Response<List<AppNotification>>
+
+    @POST("notifications/read")
+    suspend fun markNotificationsRead(@Header("Authorization") token: String): Response<SimpleResponse>
+
     @GET("session")
     suspend fun getSessions(
         @Header("Authorization") token: String

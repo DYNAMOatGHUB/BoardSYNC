@@ -32,7 +32,10 @@ fun HistoryScreen(
     onSessionClick: (String) -> Unit,
     viewModel: SessionViewModel = hiltViewModel()
 ) {
-    val sessions by viewModel.sessions.collectAsStateWithLifecycle(emptyList())
+    val sessions by viewModel.serverSessions.collectAsStateWithLifecycle()
+    val loading by viewModel.sessionsLoading.collectAsStateWithLifecycle()
+    val error by viewModel.sessionsError.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshServerSessions() }
     var searchQuery by remember { mutableStateOf("") }
     var sortBy by remember { mutableStateOf("Date") }
     var filterStatus by remember { mutableStateOf<SessionStatus?>(null) }
@@ -60,12 +63,25 @@ fun HistoryScreen(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Session History",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Session History",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                } else {
+                    IconButton(onClick = viewModel::refreshServerSessions) {
+                        Icon(Icons.Default.Refresh, "Refresh", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = AccentRed)
+            }
 
             // Search bar
             OutlinedTextField(
@@ -124,8 +140,8 @@ fun HistoryScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.VideoLibrary, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(64.dp))
                     Spacer(Modifier.height(16.dp))
-                    Text("No sessions found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Start a new capture session to see it here", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text(if (loading) "Loading..." else "No sessions found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Recordings appear here once they reach the server. Tap one to open its report.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
         } else {
@@ -187,7 +203,7 @@ fun SessionCard(session: Session, onClick: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(session.teacherName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text(
-                    "${session.subject} • ${session.classRoom}",
+                    listOf(session.subject, session.classRoom).filter { it.isNotBlank() }.joinToString(" • "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

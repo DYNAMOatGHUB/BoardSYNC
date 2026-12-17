@@ -48,6 +48,15 @@ class ScreenCaptureService : Service() {
         const val CHANNEL_ID  = "screen_capture_channel"
         const val NOTIF_ID    = 1001
         const val ACTION_STOP = "com.edge.smartboard.STOP_CAPTURE"
+        /** Extra: JSON with teacherName, subject, topic, classRoom, department (see LectureInfo). */
+        const val EXTRA_METADATA = "metadata"
+        /** Capture quality chosen in Settings: "720p", "1080p" or "Native". */
+        const val PREFS = "capture_prefs"
+        const val PREF_QUALITY = "capture_quality"
+        /** Frames checked per second (1-5); only changed frames are kept. */
+        const val PREF_FPS = "capture_fps"
+        /** Upload recordings only on Wi-Fi / unmetered networks. */
+        const val PREF_WIFI_ONLY = "upload_wifi_only"
         private const val TAG = "ScreenCapSvc"
 
         @Volatile var savedFilePath: String? = null
@@ -74,6 +83,7 @@ class ScreenCaptureService : Service() {
     private var frameCount = 0
     private var lastMat: Mat? = null
     private var audioJob: Job? = null
+    private var metadataJson: String = "{}"
     private var frameJob: Job? = null
 
     override fun onCreate() {
@@ -103,6 +113,8 @@ class ScreenCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+
+        metadataJson = intent?.getStringExtra(EXTRA_METADATA) ?: "{}"
 
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -134,8 +146,18 @@ class ScreenCaptureService : Service() {
         audioFile = File(dir, "audio.pcm")
         zipFile = File(getExternalFilesDir(null), "${dir.name}.zip")
 
-        val captureWidth  = (metrics.widthPixels / 2).coerceAtLeast(720)
-        val captureHeight = (metrics.heightPixels / 2).coerceAtLeast(1280)
+        // Capture size from Settings: the screen's shorter side is scaled to 720 or 1080 pixels
+        // (never above the real screen), or the native resolution. Sizes are kept even.
+        val quality = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_QUALITY, "1080p") ?: "1080p"
+        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val targetShort = when (quality) {
+            "720p"  -> 720
+            "1080p" -> 1080
+            else    -> shortSide
+        }.coerceAtMost(shortSide)
+        val scale = targetShort.toFloat() / shortSide
+        val captureWidth  = ((metrics.widthPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
+        val captureHeight = ((metrics.heightPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
 
         imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 3)
         virtualDisplay = mediaProjection?.createVirtualDisplay(
@@ -188,9 +210,11 @@ class ScreenCaptureService : Service() {
         ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun startFrameCapture(dir: File) {
+        val fps = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(PREF_FPS, 1).coerceIn(1, 5)
+        val intervalMs = 1000L / fps
         frameJob = serviceScope.launch {
             while (isActive && isRunning) {
-                delay(1000L) // 1 fps
+                delay(intervalMs) // frame rate from Settings (default 1 per second)
                 captureFrame(dir)
             }
         }
@@ -321,7 +345,12 @@ class ScreenCaptureService : Service() {
 
                     // Queue the upload here, in the service, so it happens even when the app
                     // screen is closed or the recording was stopped from the notification.
-                    UploadWorker.enqueue(applicationContext, UploadWorker.sessionIdFor(zip.absolutePath), zip.absolutePath)
+                    UploadWorker.enqueue(
+                        applicationContext,
+                        UploadWorker.sessionIdFor(zip.absolutePath),
+                        zip.absolutePath,
+                        uploadMetadata(hasAudio = files.any { it.name == "audio.wav" }, frames = files.count { it.name.endsWith(".jpg") })
+                    )
                 }
 
                 fileSizeBytes = zipFile?.length() ?: 0L
@@ -334,6 +363,17 @@ class ScreenCaptureService : Service() {
                 stopSelf()
             }
         }
+    }
+
+    /** The lecture details plus what was captured, as the JSON the server reads from the upload. */
+    private fun uploadMetadata(hasAudio: Boolean, frames: Int): String {
+        val json = try { org.json.JSONObject(metadataJson) } catch (e: Exception) { org.json.JSONObject() }
+        json.put("source", "edge_smartboard")
+        json.put("durationSeconds", (System.currentTimeMillis() - startTimeMs) / 1000L)
+        json.put("frames", frames)
+        json.put("hasAudio", hasAudio)
+        json.put("timestamp", System.currentTimeMillis())
+        return json.toString()
     }
 
     private fun pcmToWav(pcmFile: File, wavFile: File, sampleRate: Int, channels: Int, bits: Int) {

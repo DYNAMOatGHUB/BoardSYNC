@@ -28,9 +28,11 @@ import java.util.*
 
 @Composable
 fun NotificationsScreen(
+    onOpenReport: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshNow() }
 
     Column(
         modifier = Modifier
@@ -68,14 +70,15 @@ fun NotificationsScreen(
             if (notifications.isEmpty()) {
                 item {
                     Text(
-                        "No notifications yet",
+                        "No notifications yet. You'll see one when a recording reaches the server, " +
+                            "when its report is ready, or if the analysis fails.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             items(notifications) { notif ->
-                NotificationCard(notif)
+                NotificationCard(notif, onClick = { notif.sessionId?.let(onOpenReport) })
             }
             item { Spacer(Modifier.height(80.dp)) }
         }
@@ -83,7 +86,7 @@ fun NotificationsScreen(
 }
 
 @Composable
-fun NotificationCard(notif: AppNotification) {
+fun NotificationCard(notif: AppNotification, onClick: () -> Unit = {}) {
     val (color, icon) = when (notif.type) {
         NotificationType.AI_FINISHED    -> EmeraldGreen to Icons.Default.Psychology
         NotificationType.REPORT_READY   -> NeonBlue     to Icons.Default.Description
@@ -91,10 +94,12 @@ fun NotificationCard(notif: AppNotification) {
         NotificationType.QUEUE_FULL     -> AccentOrange to Icons.Default.Queue
         NotificationType.LOW_CONFIDENCE -> AccentGold   to Icons.Default.Warning
         NotificationType.NETWORK_LOST   -> AccentRed    to Icons.Default.WifiOff
+        NotificationType.UPLOAD_RECEIVED -> NeonPurple  to Icons.Default.CloudDone
+        NotificationType.AI_FAILED      -> AccentRed    to Icons.Default.ErrorOutline
     }
 
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
         borderColor = if (!notif.isRead) color.copy(0.5f) else GlassBorder
     ) {
         Row(

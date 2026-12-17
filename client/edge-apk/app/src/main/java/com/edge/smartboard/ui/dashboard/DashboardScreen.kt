@@ -39,6 +39,7 @@ fun DashboardScreen(
     val metrics   by viewModel.systemMetrics.collectAsStateWithLifecycle()
     val admin     by viewModel.adminDashboard.collectAsStateWithLifecycle()
     val notifs    by viewModel.notifications.collectAsStateWithLifecycle()
+    val user      by viewModel.currentUser.collectAsStateWithLifecycle()
 
     var currentTime by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -74,6 +75,22 @@ fun DashboardScreen(
             item { SectionHeader("Live Status") }
             item { StatusCardsRow(dashState, metrics) }
 
+            item { SectionHeader("Quick Access") }
+            item {
+                val actions = buildList {
+                    add(Triple("History", Icons.Default.History, "history"))
+                    add(Triple("Audio", Icons.Default.Mic, "audio"))
+                    add(Triple("AI Status", Icons.Default.Memory, "ai_status"))
+                    add(Triple("Alerts", Icons.Default.Notifications, "notifications"))
+                    if (user?.role == "admin") add(Triple("Admin", Icons.Default.AdminPanelSettings, "admin"))
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(actions) { (label, icon, route) ->
+                        QuickAction(label, icon) { onNavigate(route) }
+                    }
+                }
+            }
+
             item { SectionHeader("System Queues") }
             item { QueueStatusSection(metrics.queues) }
 
@@ -85,6 +102,11 @@ fun DashboardScreen(
 
             item { SectionHeader("Recent Notifications") }
             item { NotificationsPreview(notifs.take(3)) }
+            if (notifs.size > 3) {
+                item {
+                    TextButton(onClick = { onNavigate("notifications") }) { Text("See all notifications") }
+                }
+            }
 
             item { Spacer(Modifier.height(80.dp)) }
         }
@@ -407,9 +429,37 @@ fun MetricCard(label: String, value: String, icon: ImageVector) {
 }
 
 @Composable
+private fun QuickAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+    GlassCard(modifier = Modifier.clickable { onClick() }) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, null, tint = NeonBlue, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
 fun WeeklyBarChart(data: List<Float>) {
-    val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    val max  = data.maxOrNull() ?: 100f
+    // The server sends the last 7 days ending today, so label the bars with those days.
+    val days = remember(data.size) {
+        val fmt = SimpleDateFormat("EEE", Locale.getDefault())
+        val cal = Calendar.getInstance()
+        (data.size - 1 downTo 0).map { back ->
+            val c = cal.clone() as Calendar
+            c.add(Calendar.DAY_OF_YEAR, -back)
+            fmt.format(c.time)
+        }
+    }
+    val max  = (data.maxOrNull() ?: 0f).coerceAtLeast(1f)
+    if (data.isEmpty() || data.all { it == 0f }) {
+        Text("No scored lectures in the last 7 days.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
 
     GlassCard {
         Column(modifier = Modifier.padding(16.dp)) {

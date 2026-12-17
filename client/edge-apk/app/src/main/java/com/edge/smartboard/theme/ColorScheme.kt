@@ -16,28 +16,28 @@ val EdgeDarkColorScheme = darkColorScheme(
     onSecondaryContainer = EmeraldGreen,
 
     tertiary           = NeonPurple,
-    onTertiary         = TextPrimary,
+    onTertiary         = DarkTextPrimary,
     tertiaryContainer  = Color(0xFF2D1B69),
     onTertiaryContainer = NeonPurple,
 
-    background         = BackgroundDark,
-    onBackground       = TextPrimary,
+    background         = DarkBackgroundColor,
+    onBackground       = DarkTextPrimary,
 
-    surface            = SurfaceDark,
-    onSurface          = TextPrimary,
-    surfaceVariant     = CardDark,
-    onSurfaceVariant   = TextSecondary,
+    surface            = DarkSurfaceColor,
+    onSurface          = DarkTextPrimary,
+    surfaceVariant     = DarkCardColor,
+    onSurfaceVariant   = DarkTextSecondary,
 
     error              = AccentRed,
-    onError            = TextPrimary,
+    onError            = DarkTextPrimary,
     errorContainer     = Color(0xFF4D0012),
     onErrorContainer   = AccentRed,
 
-    outline            = GlassBorder,
+    outline            = DarkGlassBorder,
     outlineVariant     = Color(0xFF1A2D42),
 
-    inverseSurface     = TextPrimary,
-    inverseOnSurface   = BackgroundDark,
+    inverseSurface     = DarkTextPrimary,
+    inverseOnSurface   = DarkBackgroundColor,
     inversePrimary     = NeonBlueDark,
 
     scrim              = Color(0xCC000000),

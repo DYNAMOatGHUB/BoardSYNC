@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ fun CaptureScreen(
 ) {
     val state by viewModel.recordingState.collectAsStateWithLifecycle()
     val uploadStatus by viewModel.uploadStatus.collectAsStateWithLifecycle()
+    val lecture by viewModel.lectureInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val projectionLauncher = rememberLauncherForActivityResult(
@@ -66,8 +69,12 @@ fun CaptureScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Text(
                 "BoardSync Active Capture",
@@ -82,10 +89,44 @@ fun CaptureScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            if (!state.isRecording) {
+                // Lecture details: sent with the recording so the report is filed under the right
+                // teacher and subject (and the AI knows the topic to check coverage against).
+                Column(
+                    modifier = Modifier.fillMaxWidth(0.6f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LectureField("Teacher name *", lecture.teacherName) { viewModel.setLectureInfo(lecture.copy(teacherName = it)) }
+                    LectureField("Subject *", lecture.subject) { viewModel.setLectureInfo(lecture.copy(subject = it)) }
+                    LectureField("Topic (optional)", lecture.topic) { viewModel.setLectureInfo(lecture.copy(topic = it)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            LectureField("Class / room", lecture.classRoom) { viewModel.setLectureInfo(lecture.copy(classRoom = it)) }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            LectureField("Department", lecture.department) { viewModel.setLectureInfo(lecture.copy(department = it)) }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "${lecture.teacherName} · ${lecture.subject}" + if (lecture.topic.isNotBlank()) " · ${lecture.topic}" else "",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                val d = state.durationSeconds
+                Text(
+                    "%02d:%02d:%02d".format(d / 3600, (d % 3600) / 60, d % 60),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AccentRed,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             if (!state.isRecording) {
+                val ready = lecture.teacherName.isNotBlank() && lecture.subject.isNotBlank()
                 Button(
+                    enabled = ready,
                     onClick = { permissionLauncher.launch(neededPermissions) },
                     modifier = Modifier
                         .fillMaxWidth(0.6f)
@@ -136,4 +177,15 @@ fun CaptureScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LectureField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
