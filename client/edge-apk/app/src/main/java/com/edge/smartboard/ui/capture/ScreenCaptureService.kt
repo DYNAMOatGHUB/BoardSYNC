@@ -26,6 +26,7 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import com.edge.smartboard.worker.UploadWorker
 import kotlinx.coroutines.*
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
@@ -53,6 +54,8 @@ class ScreenCaptureService : Service() {
         @Volatile var durationSeconds: Long  = 0L
         @Volatile var fileSizeBytes: Long    = 0L
         @Volatile var isRunning: Boolean     = false
+        /** Set when stopping could not produce a zip, so the screen stops waiting for one. */
+        @Volatile var lastError: String?     = null
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -70,6 +73,8 @@ class ScreenCaptureService : Service() {
     private var startTimeMs = 0L
     private var frameCount = 0
     private var lastMat: Mat? = null
+    private var audioJob: Job? = null
+    private var frameJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -101,7 +106,13 @@ class ScreenCaptureService : Service() {
 
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, buildNotification("Starting capture..."), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            // Android 14+ silences the microphone for a background app unless the service is
+            // also a "microphone" foreground service, so add that type when audio is allowed.
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasAudioPermission()) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            startForeground(NOTIF_ID, buildNotification("Starting capture..."), type)
         } else {
             startForeground(NOTIF_ID, buildNotification("Starting capture..."))
         }
@@ -143,8 +154,8 @@ class ScreenCaptureService : Service() {
     }
 
     private fun startAudioRecording() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Log.e(TAG, "Audio permission not granted")
+        if (!hasAudioPermission()) {
+            Log.e(TAG, "Audio permission not granted: recording frames only")
             return
         }
         val sampleRate = 16000
@@ -152,22 +163,32 @@ class ScreenCaptureService : Service() {
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         val minBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
 
-        audioRecord = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channelConfig, audioFormat, minBufferSize)
-        audioRecord?.startRecording()
+        try {
+            audioRecord = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channelConfig, audioFormat, minBufferSize)
+            audioRecord?.startRecording()
+        } catch (e: Exception) {
+            Log.e(TAG, "Microphone could not start: recording frames only", e)
+            audioRecord?.release()
+            audioRecord = null
+            return
+        }
 
-        serviceScope.launch {
-            val fos = FileOutputStream(audioFile)
-            val buffer = ByteArray(minBufferSize)
-            while (isActive && isRunning) {
-                val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
-                if (read > 0) fos.write(buffer, 0, read)
+        audioJob = serviceScope.launch {
+            FileOutputStream(audioFile).use { fos ->
+                val buffer = ByteArray(minBufferSize)
+                while (isActive && isRunning) {
+                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+                    if (read > 0) fos.write(buffer, 0, read)
+                }
             }
-            fos.close()
         }
     }
 
+    private fun hasAudioPermission() =
+        ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     private fun startFrameCapture(dir: File) {
-        serviceScope.launch {
+        frameJob = serviceScope.launch {
             while (isActive && isRunning) {
                 delay(1000L) // 1 fps
                 captureFrame(dir)
@@ -255,37 +276,59 @@ class ScreenCaptureService : Service() {
         if (isStopping) return
         isStopping = true
         isRunning = false
+        updateNotification("Saving recording...")
 
-        audioRecord?.stop()
-        audioRecord?.release()
-        virtualDisplay?.release()
-        mediaProjection?.stop()
-        imageReader?.close()
-        lastMat?.release()
-
-        // Convert PCM to WAV and ZIP
         serviceScope.launch {
             try {
+                // Let the frame and audio loops finish first, so nothing is still using the
+                // image reader, the last frame or the audio file when they are released.
+                frameJob?.cancelAndJoin()
+                withTimeoutOrNull(5_000L) { audioJob?.join() }
+
+                try { audioRecord?.stop() } catch (e: Exception) { Log.w(TAG, "audio stop: ${e.message}") }
+                audioRecord?.release()
+                audioRecord = null
+                virtualDisplay?.release()
+                try { mediaProjection?.stop() } catch (e: Exception) { Log.w(TAG, "projection stop: ${e.message}") }
+                imageReader?.close()
+                lastMat?.release()
+                lastMat = null
+
+                // PCM -> WAV (only when the microphone actually recorded something)
                 audioFile?.let { pcm ->
-                    val wav = File(outputDir, "audio.wav")
-                    pcmToWav(pcm, wav, 16000, 1, 16)
+                    if (pcm.exists() && pcm.length() > 0) {
+                        pcmToWav(pcm, File(outputDir, "audio.wav"), 16000, 1, 16)
+                    }
                     pcm.delete()
                 }
-                
+
+                val files = outputDir?.listFiles()?.filter { it.isFile }.orEmpty()
+                if (files.isEmpty()) {
+                    Log.e(TAG, "Nothing was captured (no frames, no audio): no upload")
+                    lastError = "Nothing was captured (no screen frames and no audio)."
+                    return@launch
+                }
+
                 zipFile?.let { zip ->
                     ZipOutputStream(FileOutputStream(zip)).use { zos ->
-                        outputDir?.listFiles()?.forEach { file ->
+                        files.forEach { file ->
                             zos.putNextEntry(ZipEntry(file.name))
-                            FileInputStream(file).copyTo(zos)
+                            FileInputStream(file).use { it.copyTo(zos) }
                             zos.closeEntry()
                         }
                     }
+                    Log.d(TAG, "Saved ${files.size} files to ${zip.absolutePath} (${zip.length()} bytes)")
+
+                    // Queue the upload here, in the service, so it happens even when the app
+                    // screen is closed or the recording was stopped from the notification.
+                    UploadWorker.enqueue(applicationContext, UploadWorker.sessionIdFor(zip.absolutePath), zip.absolutePath)
                 }
-                
-                savedFilePath = zipFile?.absolutePath
+
                 fileSizeBytes = zipFile?.length() ?: 0L
+                savedFilePath = zipFile?.absolutePath
             } catch (e: Exception) {
-                Log.e(TAG, "ZIP failed", e)
+                Log.e(TAG, "Saving the recording failed", e)
+                lastError = "Saving the recording failed: ${e.message}"
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()

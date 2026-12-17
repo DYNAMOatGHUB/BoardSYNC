@@ -10,6 +10,9 @@
     <!-- Screen Capture / MediaProjection -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Android 14+: microphone while recording in the background, data sync for the upload -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!-- Audio -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -65,8 +68,15 @@
         <!-- JPEG Frame Capture Foreground Service (legacy, for session frame capture) -->
         <service
             android:name=".ui.capture.ScreenCaptureService"
-            android:foregroundServiceType="mediaProjection"
+            android:foregroundServiceType="mediaProjection|microphone"
             android:exported="false" />
+
+        <!-- WorkManager runs UploadWorker's notification through this service; Android 14+
+             needs its foreground type declared or setForeground() throws. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- FileProvider for sharing recorded MP4 / WAV files -->
         <provider

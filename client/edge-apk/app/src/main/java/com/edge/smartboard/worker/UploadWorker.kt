@@ -3,12 +3,14 @@ package com.edge.smartboard.worker
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 import java.io.File
 import com.edge.smartboard.repository.EdgeRepository
@@ -28,6 +30,16 @@ class UploadWorker @AssistedInject constructor(
         const val KEY_FILE_PATH   = "file_path"
         const val CHANNEL_ID      = "upload_worker_channel"
         const val NOTIF_ID        = 2001
+        const val KEY_ERROR       = "error"
+        const val KEY_SERVER_SID  = "server_session_id"
+        private const val TAG     = "UploadWorker"
+        private const val MAX_ATTEMPTS = 5
+
+        /** The id used for the upload of a capture zip; the capture screen uses it to follow the upload. */
+        fun sessionIdFor(zipPath: String): String =
+            "SID-" + File(zipPath).nameWithoutExtension.removePrefix("capture_")
+
+        fun uniqueName(sessionId: String) = "upload_$sessionId"
 
         fun enqueue(context: Context, sessionId: String, filePath: String): Operation {
             val constraints = Constraints.Builder()
@@ -44,11 +56,12 @@ class UploadWorker @AssistedInject constructor(
                 .setInputData(data)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .addTag("upload_$sessionId")
+                .addTag(uniqueName(sessionId))
                 .build()
 
+            // KEEP: a second request for the same recording must not restart an upload in progress.
             return WorkManager.getInstance(context)
-                .enqueueUniqueWork("upload_$sessionId", ExistingWorkPolicy.REPLACE, request)
+                .enqueueUniqueWork(uniqueName(sessionId), ExistingWorkPolicy.KEEP, request)
         }
     }
 
@@ -56,25 +69,26 @@ class UploadWorker @AssistedInject constructor(
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return androidx.work.ListenableWorker.Result.failure()
         val filePath  = inputData.getString(KEY_FILE_PATH)  ?: return androidx.work.ListenableWorker.Result.failure()
 
+        val zipFile = File(filePath)
+        if (!zipFile.exists()) {
+            Log.e(TAG, "$sessionId: $filePath does not exist")
+            return androidx.work.ListenableWorker.Result.failure(workDataOf(KEY_ERROR to "Recording file is missing"))
+        }
+
         createNotificationChannel()
-        setForeground(createForegroundInfo(sessionId, 0))
+        showProgress(sessionId, 0)
 
         return try {
-            setForeground(createForegroundInfo(sessionId, 50))
-            
-            val zipFile = File(filePath)
-            if (!zipFile.exists()) {
-                return androidx.work.ListenableWorker.Result.failure()
-            }
-
             // Provide simple metadata to the server
             val metadataJson = """{"source": "edge_smartboard", "timestamp": "${System.currentTimeMillis()}"}"""
 
+            Log.d(TAG, "$sessionId: uploading ${zipFile.length()} bytes (attempt ${runAttemptCount + 1})")
             val uploadResult = repository.uploadSession(zipFile, sessionId, metadataJson)
-            
+
             if (uploadResult.isSuccess) {
-                setForeground(createForegroundInfo(sessionId, 100))
-                
+                showProgress(sessionId, 100)
+                Log.d(TAG, "$sessionId: upload accepted by the server")
+
                 // Storage Cleanup
                 zipFile.delete()
                 val dir = File(zipFile.absolutePath.removeSuffix(".zip"))
@@ -82,13 +96,28 @@ class UploadWorker @AssistedInject constructor(
                     dir.deleteRecursively()
                 }
 
-                androidx.work.ListenableWorker.Result.success()
+                val serverSid = uploadResult.getOrNull()?.sessionId ?: sessionId
+                androidx.work.ListenableWorker.Result.success(workDataOf(KEY_SERVER_SID to serverSid))
             } else {
                 throw Exception(uploadResult.exceptionOrNull()?.message ?: "Upload failed")
             }
         } catch (e: Exception) {
-            if (runAttemptCount < 3) androidx.work.ListenableWorker.Result.retry()
-            else androidx.work.ListenableWorker.Result.failure()
+            Log.w(TAG, "$sessionId: upload failed: ${e.message}")
+            if (runAttemptCount + 1 < MAX_ATTEMPTS) androidx.work.ListenableWorker.Result.retry()
+            else androidx.work.ListenableWorker.Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Upload failed")))
+        }
+    }
+
+    /**
+     * Shows the upload notification. Running as a foreground service is only a bonus (it keeps a long
+     * upload alive): Android can refuse it (app in the background on Android 12+, missing type on 14+),
+     * and that must never stop the upload itself, so any error here is only logged.
+     */
+    private suspend fun showProgress(sessionId: String, progress: Int) {
+        try {
+            setForeground(createForegroundInfo(sessionId, progress))
+        } catch (e: Exception) {
+            Log.w(TAG, "Upload continues without a foreground notification: ${e.message}")
         }
     }
 
@@ -100,7 +129,11 @@ class UploadWorker @AssistedInject constructor(
             .setProgress(100, progress, progress == 0)
             .setOngoing(true)
             .build()
-        return ForegroundInfo(NOTIF_ID, notification)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIF_ID, notification)
+        }
     }
 
     private fun createNotificationChannel() {
