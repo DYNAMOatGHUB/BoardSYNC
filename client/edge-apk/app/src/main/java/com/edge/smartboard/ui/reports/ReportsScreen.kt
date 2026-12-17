@@ -81,6 +81,11 @@ fun ReportsScreen(
                 onShareText = { shareReportText(context, r) },
                 onSharePdf  = { shareReportPdf(context, r) }
             )
+            OutlinedButton(onClick = { viewModel.reprocess(r.sessionId) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Re-analyse this lecture")
+            }
         } ?: run {
             // Used to spin forever when there was no report (e.g. the Reports tab before any session)
             Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {

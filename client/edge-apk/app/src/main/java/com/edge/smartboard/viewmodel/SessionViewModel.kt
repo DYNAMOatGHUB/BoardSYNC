@@ -144,6 +144,16 @@ class SessionViewModel @Inject constructor(
         }
     }
 
+    /** Runs the AI analysis again for this lecture (keeps the recording, replaces the report). */
+    fun reprocess(sessionId: String) {
+        viewModelScope.launch {
+            val result = repository.reprocessSession(sessionId)
+            _report.value = null
+            _reportMessage.value = result.exceptionOrNull()?.message
+                ?: "Analysis restarted for $sessionId. The new report appears here in a few minutes."
+        }
+    }
+
     private var liveJob: kotlinx.coroutines.Job? = null
 
     /** Polls the server for the latest board text / speech of this session while the screen is open. */

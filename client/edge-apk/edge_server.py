@@ -580,6 +580,28 @@ def get_session_progress(session_id: str, user=Depends(get_current_user)):
     return _read_json(os.path.join(_session_dir(session_id), "status.json")) or {"status": "QUEUED"}
 
 
+@app.post("/session/{session_id}/reprocess")
+def reprocess_session(session_id: str, user=Depends(get_current_user)):
+    """Runs the AI pipeline again on a stored lecture (e.g. after fixing the GPU setup)."""
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
+        raise HTTPException(status_code=404, detail="Session not found")
+    if s["status"] == "PROCESSING":
+        raise HTTPException(status_code=409, detail="This lecture is still being analysed")
+    sdir = _session_dir(session_id)
+    for name in ("status.json", "evaluation_report.json", "transcript.json", "transcript.md",
+                 "smartboard_context.md", "normalized_audio.wav"):
+        try:
+            os.remove(os.path.join(sdir, name))
+        except OSError:
+            pass
+    s["status"], s["score"] = "PROCESSING", None
+    s.pop("finishedAt", None)
+    _save_db()
+    _start_pipeline(session_id)
+    return {"success": True, "message": "Analysis restarted"}
+
+
 # ── Uploads ──────────────────────────────────────────────────────
 def _save_upload(upload: UploadFile, dest: str):
     with open(dest, "wb") as f:

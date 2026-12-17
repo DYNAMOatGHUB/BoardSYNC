@@ -49,6 +49,12 @@ interface EdgeApiService {
         @Path("email") email: String
     ): Response<SimpleResponse>
 
+    @POST("session/{id}/reprocess")
+    suspend fun reprocessSession(
+        @Header("Authorization") token: String,
+        @Path("id") sessionId: String
+    ): Response<SimpleResponse>
+
     @GET("teachers")
     suspend fun getTeachers(@Header("Authorization") token: String): Response<List<TeacherSummary>>
 

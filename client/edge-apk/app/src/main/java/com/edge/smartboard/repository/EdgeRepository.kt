@@ -206,6 +206,9 @@ class EdgeRepository @Inject constructor(
     // ── Server sessions / teachers / notifications ───────
     suspend fun getServerSessions(): Result<List<Session>> = call("Loading sessions") { api.getSessions(it) }
 
+    suspend fun reprocessSession(sessionId: String): Result<SimpleResponse> =
+        call("Restarting analysis") { api.reprocessSession(it, sessionId) }
+
     suspend fun getTeachers(): Result<List<TeacherSummary>> = call("Loading teachers") { api.getTeachers(it) }
 
     suspend fun getNotifications(): Result<List<AppNotification>> =

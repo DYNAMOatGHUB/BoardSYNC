@@ -69,9 +69,14 @@ def _python_for(stage: str) -> str:
 
 
 def _vision_env() -> dict:
-    """The vision venv ships its CUDA libs as pip wheels; put them on LD_LIBRARY_PATH."""
+    return _venv_cuda_env(VISION_DIR)
+
+
+def _venv_cuda_env(stage_dir: str) -> dict:
+    """Venvs ship their CUDA libs as pip wheels (nvidia/<lib>/lib); put them on LD_LIBRARY_PATH."""
     env = dict(os.environ)
-    libs = glob.glob(os.path.join(VISION_DIR, "venv", "lib", "python3*", "site-packages", "nvidia", "*", "lib"))
+    site = os.path.join(stage_dir, "venv", "lib", "python3*", "site-packages", "nvidia")
+    libs = glob.glob(os.path.join(site, "*", "lib")) + glob.glob(os.path.join(site, "*", "*", "lib"))
     if libs:
         env["LD_LIBRARY_PATH"] = ":".join(libs + [env.get("LD_LIBRARY_PATH", "")]).rstrip(":")
     env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
@@ -193,7 +198,8 @@ def run_session(session_dir, faculty, subject, topics, grader="agents", log_path
             audio = None
     if audio:
         status.stage("audio", "RUNNING", "Transcribing the lecture (Whisper)")
-        rc = _run([_python_for("audio"), "main.py", "--session-dir", session_dir], AUDIO_DIR, log_path=log_path)
+        rc = _run([_python_for("audio"), "main.py", "--session-dir", session_dir], AUDIO_DIR,
+                  env=_venv_cuda_env(AUDIO_DIR), log_path=log_path)
         if rc == 0 and os.path.exists(os.path.join(session_dir, "transcript.json")):
             status.stage("audio", "COMPLETE")
         else:
