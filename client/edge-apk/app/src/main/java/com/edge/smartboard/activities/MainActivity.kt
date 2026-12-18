@@ -47,9 +47,25 @@ import com.edge.smartboard.ui.upload.UploadScreen
 import com.edge.smartboard.ui.teacher.TeacherAnalysisScreen
 import com.edge.smartboard.viewmodel.AuthViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import com.edge.smartboard.network.ConnectionBanner
+import com.edge.smartboard.network.ConnectionMonitor
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var connectionMonitor: ConnectionMonitor
+
+    // Watch the server only while the app is on screen (no battery use in the background).
+    override fun onStart() {
+        super.onStart()
+        connectionMonitor.start()
+    }
+
+    override fun onStop() {
+        connectionMonitor.stop()
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,14 +85,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             EdgeSmartboardTheme(themeManager = themeManager) {
-                EdgeSmartboardApp()
+                EdgeSmartboardApp(connectionMonitor)
             }
         }
     }
 }
 
 @Composable
-fun EdgeSmartboardApp() {
+fun EdgeSmartboardApp(connectionMonitor: ConnectionMonitor) {
+    val connection by connectionMonitor.status.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val authViewModel: AuthViewModel = hiltViewModel()
     // null until the saved login has been read. Deciding the start screen before that made the
@@ -124,10 +141,12 @@ fun EdgeSmartboardApp() {
             }
         }
     ) { padding ->
+      Column(Modifier.padding(padding)) {
+        ConnectionBanner(connection, onRetry = { connectionMonitor.retry() })
         NavHost(
             navController    = navController,
             startDestination = startDestination,
-            modifier         = Modifier.padding(padding),
+            modifier         = Modifier.weight(1f),
             enterTransition  = { fadeIn(tween(300)) + slideInHorizontally { it / 4 } },
             exitTransition   = { fadeOut(tween(200)) }
         ) {
@@ -230,6 +249,7 @@ fun EdgeSmartboardApp() {
                 )
             }
         }
+      }
     }
 }
 

@@ -14,18 +14,41 @@ android {
         applicationId = "com.edge.smartboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI sets GITHUB_RUN_NUMBER, so every build from GitHub is a newer version than the last
+        // and Android installs it as an update over the old one.
+        val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = 100 + runNumber
+        versionName = "1.1.$runNumber"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Default server for a fresh install. Users can change it on the login / settings screen.
+        // The BoardSYNC server's fixed address, built into the app (Settings > Server > Change can override it).
         // Override at build time:  ./gradlew assembleDebug -PedgeServerUrl=http://10.0.0.5:8000/
-        val edgeServerUrl = (project.findProperty("edgeServerUrl") as String?) ?: "http://192.168.1.28:8000/"
+        val edgeServerUrl = (project.findProperty("edgeServerUrl") as String?) ?: "http://192.168.76.21:8000/"
         buildConfigField("String", "BASE_URL", "\"$edgeServerUrl\"")
     }
 
+    // One fixed signing key for every build (CI included). Each CI runner used to make its own random
+    // debug key, so Android refused to update the app: it had to be uninstalled, losing the saved
+    // login and settings. This key only signs test builds; it is not a release key.
+    // The key file is not in git: CI writes it from the BOARDSYNC_KEYSTORE_B64 secret, and on the
+    // server PC it sits in app/signing/. Without it the build falls back to the default debug key.
+    val boardsyncKey = file("signing/boardsync-debug.keystore")
+    signingConfigs {
+        getByName("debug") {
+            if (boardsyncKey.exists()) {
+                storeFile = boardsyncKey
+                storePassword = System.getenv("BOARDSYNC_KEYSTORE_PASSWORD") ?: "boardsync"
+                keyAlias = "boardsync"
+                keyPassword = System.getenv("BOARDSYNC_KEYSTORE_PASSWORD") ?: "boardsync"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

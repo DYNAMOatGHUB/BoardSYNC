@@ -86,7 +86,8 @@ class EdgeRepository @Inject constructor(
 
     // ── Server URL ────────────────────────────────────────
     suspend fun saveServerUrl(url: String) {
-        dataStore.edit { it[KEY_SERVER] = url.trimEnd('/') + "/" }
+        // Blank = use the address built into the app.
+        dataStore.edit { if (url.isBlank()) it.remove(KEY_SERVER) else it[KEY_SERVER] = url.trim().trimEnd('/') + "/" }
     }
 
     suspend fun getServerUrl(): String =
@@ -125,6 +126,10 @@ class EdgeRepository @Inject constructor(
 
     // ── Reports ───────────────────────────────────────────
     suspend fun getReport(sessionId: String): Result<Report> = call("Loading report") { api.getReport(it, sessionId) }
+
+    /** Everything the AI produced for a lecture (agent outputs, transcript size, board frames). */
+    suspend fun getEvaluation(sessionId: String): Result<SessionEvaluation> =
+        call("Loading evaluation") { api.getEvaluation(it, sessionId) }
 
     suspend fun getLiveFrame(sessionId: String): Result<LiveFrame> {
         return try {

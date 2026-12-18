@@ -51,7 +51,7 @@ GitHub Actions builds a debug APK on every push to `main`/`master` (`.github/wor
 Locally:
 
 ```bash
-./gradlew assembleDebug                                              # default server http://192.168.1.28:8000/
+./gradlew assembleDebug                                              # default server http://192.168.76.21:8000/ (built in)
 ./gradlew assembleDebug -PedgeServerUrl=http://10.0.0.5:8000/       # different default server
 ```
 

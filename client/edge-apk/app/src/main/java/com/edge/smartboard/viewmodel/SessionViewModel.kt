@@ -53,6 +53,10 @@ class SessionViewModel @Inject constructor(
     private val _report = MutableStateFlow<Report?>(null)
     val report: StateFlow<Report?> = _report.asStateFlow()
 
+    /** Full agent output for the report on screen (null while loading, or if the server is older). */
+    private val _evaluation = MutableStateFlow<SessionEvaluation?>(null)
+    val evaluation: StateFlow<SessionEvaluation?> = _evaluation.asStateFlow()
+
     /** Why there is no report (no reports yet, not ready, offline). null while loading or when a report is shown. */
     private val _reportMessage = MutableStateFlow<String?>(null)
     val reportMessage: StateFlow<String?> = _reportMessage.asStateFlow()
@@ -116,6 +120,7 @@ class SessionViewModel @Inject constructor(
     fun loadReport(sessionId: String) {
         viewModelScope.launch {
             _report.value = null
+            _evaluation.value = null
             _reportMessage.value = null   // shows the spinner
 
             if (sessionId.isBlank() || sessionId == "all") {
@@ -128,9 +133,11 @@ class SessionViewModel @Inject constructor(
                     result.isSuccess -> "No reports yet. Record a session; its report appears here once the server has analysed it."
                     else             -> "Can't reach the server (${result.exceptionOrNull()?.message ?: "unknown error"}). Check the server address in Settings."
                 }
+                latest?.let { _evaluation.value = repository.getEvaluation(it.sessionId).getOrNull() }
             } else {
                 val result = repository.getReport(sessionId)
                 _report.value = result.getOrNull()
+                if (result.isSuccess) _evaluation.value = repository.getEvaluation(sessionId).getOrNull()
                 if (result.isFailure) {
                     val why = result.exceptionOrNull()?.message.orEmpty()
                     _reportMessage.value = when {
@@ -149,6 +156,7 @@ class SessionViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repository.reprocessSession(sessionId)
             _report.value = null
+            _evaluation.value = null
             _reportMessage.value = result.exceptionOrNull()?.message
                 ?: "Analysis restarted for $sessionId. The new report appears here in a few minutes."
         }

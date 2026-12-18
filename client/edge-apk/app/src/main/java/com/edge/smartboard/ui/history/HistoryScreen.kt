@@ -180,23 +180,8 @@ fun SessionCard(session: Session, onClick: () -> Unit) {
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Avatar
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(listOf(NeonBlue.copy(0.3f), NeonPurple.copy(0.3f)))
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    session.teacherName.take(2).uppercase(),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+            // Score ring: the lecture's score in its band colour (grey dash until a report exists)
+            HistoryScoreRing(if (session.status == SessionStatus.COMPLETED) session.score else null)
 
             Spacer(Modifier.width(12.dp))
 
@@ -215,15 +200,6 @@ fun SessionCard(session: Session, onClick: () -> Unit) {
             }
 
             Column(horizontalAlignment = Alignment.End) {
-                session.score?.let { score ->
-                    Text(
-                        "%.0f%%".format(score),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -232,7 +208,14 @@ fun SessionCard(session: Session, onClick: () -> Unit) {
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        session.status.name,
+                        when (session.status) {
+                            SessionStatus.COMPLETED  -> "Report ready"
+                            SessionStatus.PROCESSING -> "Analysing"
+                            SessionStatus.UPLOADING  -> "Uploading"
+                            SessionStatus.UPLOADED   -> "Uploaded"
+                            SessionStatus.FAILED     -> "Failed"
+                            else -> session.status.name.lowercase().replaceFirstChar { it.uppercase() }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor,
                         fontWeight = FontWeight.Bold
@@ -248,5 +231,29 @@ fun SessionCard(session: Session, onClick: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryScoreRing(score: Float?) {
+    val color = when {
+        score == null -> TextDisabled
+        score >= 65f  -> Color(0xFF0AAC23)
+        score >= 50f  -> Color(0xFFE6A100)
+        else          -> Color(0xFFDC3C3D)
+    }
+    val track = CardDarker
+    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = 5.dp.toPx()
+            val inset = w / 2
+            val arcSize = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+            drawArc(track, -90f, 360f, false, topLeft, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            if (score != null && score > 0f) drawArc(color, -90f, 360f * (score.coerceAtMost(100f) / 100f), false, topLeft, arcSize,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = StrokeCap.Round))
+        }
+        Text(score?.let { "${it.toInt()}" } ?: "–", color = TextPrimary, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleSmall)
     }
 }

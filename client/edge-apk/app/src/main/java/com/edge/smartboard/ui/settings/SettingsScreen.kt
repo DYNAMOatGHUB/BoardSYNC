@@ -81,36 +81,45 @@ fun SettingsScreen(
             }
         }
 
-        // Server config
-        SectionHeader("Server Configuration")
+        // Server: built into the app; changing it is an advanced option
+        SectionHeader("Server")
+        var editServer by remember { mutableStateOf(false) }
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("Server URL") },
-                    leadingIcon = { Icon(Icons.Default.Dns, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = {
-                        IconButton(onClick = { authViewModel.saveServerUrl(serverUrl) }) {
-                            Icon(Icons.Default.Save, "Save URL", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor   = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedTextColor     = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                        cursorColor          = MaterialTheme.colorScheme.primary
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Dns, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            savedUrl.ifBlank { com.edge.smartboard.BuildConfig.BASE_URL },
+                            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            if (savedUrl.isBlank()) "Built into the app. The banner at the top shows when it can't be reached."
+                            else "Custom address (overrides the built-in one).",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    TextButton(onClick = { editServer = !editServer }) { Text(if (editServer) "Close" else "Change") }
+                }
+                if (editServer) {
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("Server address, e.g. http://192.168.1.10:8000/") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
                     )
-                )
-                Text(
-                    "Tap 💾 to save. Changes take effect on next request.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { authViewModel.saveServerUrl(serverUrl); editServer = false }, enabled = serverUrl.isNotBlank()) { Text("Save") }
+                        if (savedUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { authViewModel.saveServerUrl(""); serverUrl = ""; editServer = false }) {
+                                Text("Use built-in address")
+                            }
+                        }
+                    }
+                }
             }
         }
 

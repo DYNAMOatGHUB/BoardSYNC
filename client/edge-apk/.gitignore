@@ -13,3 +13,5 @@ local.properties
 uploads/
 *.apk
 BoardSYNC/
+# App signing key: kept on the server PC and in the BOARDSYNC_KEYSTORE_B64 GitHub secret, never in git
+app/signing/

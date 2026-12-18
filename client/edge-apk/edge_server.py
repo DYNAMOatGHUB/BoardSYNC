@@ -22,9 +22,11 @@ Admins manage accounts in the app's Admin screen (or POST/DELETE /api/v1/users).
 
 from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File as FastAPIFile, Form
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 from typing import List, Optional
-import uvicorn, datetime, secrets, hashlib, json, os, sys, shutil, subprocess, threading, zipfile, shlex
+import uvicorn, datetime, secrets, hashlib, json, os, sys, shutil, subprocess, threading, zipfile, shlex, socket, time
+from fastapi import Request
 
 app = FastAPI(title="Edge Smartboard AI Backend", version="2.0.0")
 
@@ -318,6 +320,7 @@ def _build_report(session_id: str) -> Optional[dict]:
             "sessionId": session_id,
             "overallScore": overall,
             "lessonCoverage": coverage,
+            "lessonFlow": flow,
             "studentEngagement": 0.0,      # engagement agent gives text, not a number (app hides 0 = not measured)
             "speakingTime": _speaking_time_pct(session_id),
             "boardUsage": 0.0,
@@ -336,7 +339,7 @@ def _build_report(session_id: str) -> Optional[dict]:
     return {
         "sessionId": session_id,
         "overallScore": overall,
-        "lessonCoverage": 0.0, "studentEngagement": 0.0, "speakingTime": _speaking_time_pct(session_id), "boardUsage": 0.0,
+        "lessonCoverage": 0.0, "lessonFlow": 0.0, "studentEngagement": 0.0, "speakingTime": _speaking_time_pct(session_id), "boardUsage": 0.0,
         "visualTeachingScore": 0.0, "voiceClarity": 0.0, "curriculumAlignment": 0.0,
         "strengths": ev.get("strengths", []),
         "weaknesses": ev.get("areas_for_improvement", []),
@@ -889,6 +892,131 @@ def get_live_frame(session_id: str, user=Depends(get_current_user)):
         "whiteboardDetected": bool(board),
         "currentAgent": agent,
     }
+
+
+# ── Monitor page: live logs and full evaluation in a browser (http://<this PC>:8000/monitor) ──
+LOG_DIR = os.path.abspath(os.getenv("EDGE_LOG_DIR", os.path.join(HERE, "..", "..", "server", "logs")))
+MONITOR_HTML = os.path.join(HERE, "monitor.html")
+
+
+def _tail(path: str, lines: int) -> str:
+    """Last `lines` lines of a text file (reads only the end of big files)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 400_000))
+            data = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(data.splitlines()[-lines:])
+
+
+@app.get("/monitor")
+def monitor_page():
+    return FileResponse(MONITOR_HTML, media_type="text/html")
+
+
+@app.get("/session/{session_id}/log", response_class=PlainTextResponse)
+def session_log(session_id: str, lines: int = 400, user=Depends(get_current_user)):
+    """The orchestrator's stage log followed by the pipelines' own output for this lecture."""
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
+        raise HTTPException(status_code=404, detail="Session not found")
+    sdir = _session_dir(session_id)
+    lines = max(10, min(lines, 5000))
+    orch = _tail(os.path.join(sdir, "orchestrator.log"), 200)
+    pipe = _tail(os.path.join(sdir, "pipeline.log"), lines)
+    return f"===== stages (orchestrator.log) =====\n{orch}\n\n===== pipeline output (pipeline.log) =====\n{pipe}\n"
+
+
+@app.get("/session/{session_id}/evaluation")
+def session_evaluation(session_id: str, user=Depends(get_current_user)):
+    """Everything the AI produced for a lecture: full agent outputs, transcript and board text."""
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
+        raise HTTPException(status_code=404, detail="Session not found")
+    sdir = _session_dir(session_id)
+    tr = _read_json(os.path.join(sdir, "transcript.json")) or {}
+    try:
+        with open(os.path.join(sdir, "smartboard_context.md"), encoding="utf-8") as f:
+            board = f.read()
+    except OSError:
+        board = ""
+    frames_dir = os.path.join(sdir, "frames")
+    return {
+        "session": s,
+        "progress": _read_json(os.path.join(sdir, "status.json")) or {},
+        "summary": _build_report(session_id),
+        "evaluation": _read_json(os.path.join(sdir, "evaluation_report.json")),
+        "transcript": tr.get("full_text", ""),
+        "words": len((tr.get("full_text") or "").split()),
+        "utterances": len(tr.get("utterances") or []),
+        "board": board[:20000],
+        "frames": len(os.listdir(frames_dir)) if os.path.isdir(frames_dir) else 0,
+    }
+
+
+@app.get("/admin/logs")
+def list_service_logs(user=Depends(require_admin)):
+    try:
+        names = sorted(n[:-4] for n in os.listdir(LOG_DIR) if n.endswith(".log"))
+    except OSError:
+        names = []
+    return {"dir": LOG_DIR, "logs": names}
+
+
+@app.get("/admin/logs/{name}", response_class=PlainTextResponse)
+def service_log(name: str, lines: int = 300, user=Depends(require_admin)):
+    """Tail of one service log from server/logs (edge-server, pipeline-audio, ...)."""
+    if not name.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="Bad log name")
+    path = os.path.join(LOG_DIR, name + ".log")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="No such log")
+    return _tail(path, max(10, min(lines, 5000)))
+
+
+# ── Connected boards and AI services ("nodes") ─────────────────────
+# Every request from the Android app (OkHttp) marks that board as seen; the app pings every 10 s while open.
+BOARDS: dict = {}
+BOARD_ONLINE_SECONDS = 30
+SERVICES = [  # (name, host, port, needed for analysis)
+    ("AI model (Ollama)", "127.0.0.1", 11434, True),
+    ("Audio service", "127.0.0.1", 8100, False),
+    ("Vision service", "127.0.0.1", 8101, False),
+    ("Reasoning service", "127.0.0.1", 8102, False),
+]
+
+
+@app.middleware("http")
+async def _track_boards(request: Request, call_next):
+    ua = request.headers.get("user-agent", "")
+    if "okhttp" in ua.lower() and request.client:
+        ip = request.client.host
+        b = BOARDS.setdefault(ip, {"ip": ip, "firstSeen": time.time()})
+        b["lastSeen"] = time.time()
+        tok = request.headers.get("authorization", "").replace("Bearer ", "").strip()
+        if tok in TOKENS:
+            b["user"] = TOKENS[tok].get("name") or TOKENS[tok].get("email")
+    return await call_next(request)
+
+
+def _port_open(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+@app.get("/api/v1/nodes")
+def nodes(user=Depends(get_current_user)):
+    now = time.time()
+    boards = [{**b, "online": now - b["lastSeen"] < BOARD_ONLINE_SECONDS, "secondsAgo": int(now - b["lastSeen"])}
+              for b in sorted(BOARDS.values(), key=lambda b: -b["lastSeen"])]
+    services = [{"name": n, "port": p, "required": req, "online": _port_open(h, p)} for n, h, p, req in SERVICES]
+    return {"boards": boards, "services": services, "serverTime": int(now)}
 
 
 # ── Health check ─────────────────────────────────────────────────

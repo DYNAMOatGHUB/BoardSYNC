@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BoardSYNC monitor</title>
+<style>
+  :root {
+    --bg:#0e1014; --panel:#171a20; --panel2:#1f232b; --line:#2b303a; --text:#eef0f4; --muted:#9aa2b1; --faint:#6b7383;
+    --accent:#338ced; --accent-soft:rgba(51,140,237,.16); --track:#2a2f39;
+    --good:#0aac23; --warn:#fbb315; --serious:#f18a59; --bad:#dc3c3d;
+    --good-ink:#3fd25a; --bad-ink:#ff7b7b; --shadow:0 1px 2px rgba(0,0,0,.35);
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  [data-theme="light"] {
+    --bg:#f4f6f9; --panel:#ffffff; --panel2:#f0f2f6; --line:#e1e5ec; --text:#191c22; --muted:#5d6574; --faint:#8a92a1;
+    --accent:#257de0; --accent-soft:rgba(37,125,224,.10); --track:#e6e9ef;
+    --good-ink:#006c10; --bad-ink:#b42525; --shadow:0 1px 3px rgba(20,30,50,.08);
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  button, select, input { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:7px 12px; }
+  button { cursor:pointer; transition:border-color .15s, background .15s; } button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.ghost { background:transparent; }
+  .muted { color:var(--muted); } .faint { color:var(--faint); } .hidden { display:none !important; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; } .grow { flex:1; }
+
+  /* ---------- shell ---------- */
+  header.top { height:58px; display:flex; align-items:center; gap:18px; padding:0 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; letter-spacing:.2px; }
+  .logo { width:30px; height:30px; border-radius:8px; background:linear-gradient(135deg,var(--accent),#6a4ce2); display:grid; place-items:center; color:#fff; font-size:15px; }
+  .nav button { background:transparent; border:none; color:var(--muted); padding:8px 12px; border-radius:8px; }
+  .nav button.on { color:var(--text); background:var(--panel2); }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding:12px 12px 0; }
+  .stat { background:var(--panel2); border-radius:10px; padding:8px 6px; text-align:center; }
+  .nav { flex-wrap:nowrap; } .nav button, .node, .who button { white-space:nowrap; }
+  .nodes { margin-left:auto; }
+  .stat .v { font-weight:700; font-size:17px; line-height:1.1; } .stat .k { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; }
+  .who { display:flex; align-items:center; gap:10px; }
+  .avatar { width:30px; height:30px; border-radius:50%; background:var(--panel2); border:1px solid var(--line); display:grid; place-items:center; font-weight:700; font-size:13px; }
+  main.split { display:grid; grid-template-columns:320px 1fr; height:calc(100vh - 58px); }
+  aside { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; background:var(--panel); }
+  .filters { padding:12px; border-bottom:1px solid var(--line); display:grid; gap:8px; }
+  .filters input { width:100%; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { font-size:12px; padding:3px 10px; border-radius:20px; border:1px solid var(--line); background:transparent; color:var(--muted); }
+  .chip.on { background:var(--accent-soft); border-color:var(--accent); color:var(--text); }
+  #list { overflow:auto; flex:1; }
+  .sess { display:flex; gap:12px; padding:12px 14px; border-bottom:1px solid var(--line); cursor:pointer; align-items:center; }
+  .sess:hover { background:var(--panel2); } .sess.on { background:var(--panel2); box-shadow:inset 3px 0 var(--accent); }
+  .sess .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .sess .m { color:var(--muted); font-size:12px; }
+  .sess .body { min-width:0; flex:1; }
+  .mini { width:44px; height:44px; flex:none; }
+  .view { overflow:auto; padding:22px 26px 40px; min-height:0; }
+
+  /* ---------- status ---------- */
+  .pill { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; padding:2px 10px; border-radius:20px; border:1px solid; white-space:nowrap; }
+  .s-COMPLETED { color:var(--good-ink); border-color:color-mix(in srgb,var(--good) 55%,transparent); background:color-mix(in srgb,var(--good) 10%,transparent); }
+  .s-PROCESSING { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 55%,transparent); background:color-mix(in srgb,var(--warn) 10%,transparent); }
+  .s-FAILED { color:var(--bad-ink); border-color:color-mix(in srgb,var(--bad) 55%,transparent); background:color-mix(in srgb,var(--bad) 10%,transparent); }
+  .s-QUEUED, .s-PENDING { color:var(--muted); border-color:var(--line); }
+  [data-theme="light"] .s-PROCESSING { color:#9a6a00; }
+  .spin { width:9px; height:9px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:sp 0.8s linear infinite; display:inline-block; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+
+  /* ---------- detail ---------- */
+  .dhead h2 { margin:0; font-size:22px; }
+  .meta { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:13px; margin-top:4px; }
+  .meta span::before { content:attr(data-i); margin-right:5px; }
+  .stepper { display:flex; align-items:flex-start; margin:20px 0 8px; }
+  .step { flex:1; display:flex; flex-direction:column; align-items:center; position:relative; text-align:center; font-size:12px; color:var(--muted); }
+  .step:not(:first-child)::before { content:""; position:absolute; top:15px; right:50%; width:100%; height:2px; background:var(--line); z-index:0; }
+  .step.done:not(:first-child)::before, .step.run:not(:first-child)::before { background:var(--good); }
+  .dot { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:var(--panel2); border:2px solid var(--line); z-index:1; font-size:14px; font-weight:700; }
+  .step.done .dot { background:var(--good); border-color:var(--good); color:#fff; }
+  .step.run .dot { border-color:var(--warn); color:var(--warn); }
+  .step.fail .dot { background:var(--bad); border-color:var(--bad); color:#fff; }
+  .step.skip .dot { border-style:dashed; }
+  .step .lbl { margin-top:6px; font-weight:600; color:var(--text); } .step .sub { font-size:11px; }
+  .now { text-align:center; color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-top:14px; }
+  .tabs button { background:transparent; border:none; border-bottom:2px solid transparent; border-radius:0; padding:10px 14px; color:var(--muted); font-weight:600; }
+  .tabs button.on { color:var(--text); border-bottom-color:var(--accent); }
+  #body { padding-top:18px; }
+
+  /* ---------- cards ---------- */
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow); }
+  .card h3 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .grid { display:grid; gap:16px; margin-bottom:16px; }
+  .g-hero { grid-template-columns:minmax(260px,330px) 1fr; }
+  .g-3 { grid-template-columns:repeat(3,1fr); }
+  .g-2 { grid-template-columns:repeat(2,1fr); }
+  @media (max-width:1150px) { .g-hero, .g-3, .g-2 { grid-template-columns:1fr; } main.split { grid-template-columns:270px 1fr; } .nodes .node:first-child { display:none; } }
+
+  .gauge-wrap { display:flex; flex-direction:column; align-items:center; text-align:center; }
+  .band { display:inline-flex; gap:6px; align-items:center; font-weight:700; font-size:14px; margin-top:-6px; }
+  .band .ic { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; color:#fff; font-size:12px; }
+  .scale { display:flex; width:100%; margin-top:14px; gap:2px; font-size:10px; color:var(--muted); }
+  .scale div { flex:1; text-align:center; padding-top:5px; border-top:4px solid; }
+  .summary p { margin:0 0 10px; font-size:15px; line-height:1.6; }
+  .verdict { border-left:3px solid var(--accent); padding:8px 12px; background:var(--accent-soft); border-radius:0 8px 8px 0; margin-top:12px; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:16px; }
+  .tile { background:var(--panel2); border-radius:10px; padding:10px 12px; }
+  .tile .v { font-size:20px; font-weight:700; } .tile .k { font-size:11px; color:var(--muted); }
+
+  .trust { border-radius:12px; padding:12px 16px; margin-bottom:16px; display:flex; gap:12px; align-items:flex-start; border:1px solid; }
+  .trust.bad { border-color:color-mix(in srgb,var(--bad) 60%,transparent); background:color-mix(in srgb,var(--bad) 9%,transparent); }
+  .trust.warn { border-color:color-mix(in srgb,var(--warn) 60%,transparent); background:color-mix(in srgb,var(--warn) 9%,transparent); }
+  .trust .ic { font-size:18px; line-height:1.2; } .trust b { display:block; margin-bottom:2px; } .trust ul { margin:2px 0 0; padding-left:18px; }
+
+  /* metric bars */
+  .bars { display:grid; gap:14px; }
+  .bar { display:grid; grid-template-columns:150px 1fr 52px; gap:12px; align-items:center; position:relative; }
+  .bar .name { font-weight:600; font-size:13px; } .bar .name small { display:block; font-weight:400; color:var(--muted); font-size:11px; }
+  .track { height:12px; background:var(--track); border-radius:6px; position:relative; overflow:visible; }
+  .fill { height:100%; border-radius:6px; background:var(--accent); width:0; transition:width .7s cubic-bezier(.2,.8,.2,1); }
+  .tick { position:absolute; top:-3px; bottom:-3px; width:1px; background:var(--muted); opacity:.45; }
+  .bar .val { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
+  .bar.na .val { color:var(--faint); font-weight:500; font-size:12px; }
+  .axis { display:grid; grid-template-columns:150px 1fr 52px; gap:12px; font-size:10px; color:var(--faint); }
+  .axis div:nth-child(2) { display:flex; justify-content:space-between; }
+  .tip { position:fixed; pointer-events:none; background:var(--text); color:var(--bg); padding:7px 10px; border-radius:8px; font-size:12px; max-width:260px; z-index:50; box-shadow:0 4px 14px rgba(0,0,0,.3); }
+
+  /* lists */
+  .items { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  .items li { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; background:var(--panel2); border-radius:8px; font-size:13.5px; }
+  .items li .ic { flex:none; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:700; color:#fff; margin-top:1px; }
+  .ic.g { background:var(--good); } .ic.w { background:#c98a00; } .ic.b { background:var(--accent); } .ic.r { background:var(--bad); }
+  .empty { color:var(--faint); font-size:13px; font-style:italic; }
+
+  .topics { display:flex; flex-wrap:wrap; gap:6px; }
+  .topic { font-size:12.5px; padding:4px 10px; border-radius:20px; border:1px solid var(--line); display:inline-flex; gap:5px; align-items:center; }
+  .topic.cov { border-color:color-mix(in srgb,var(--good) 50%,transparent); }
+  .topic.cov::before { content:"✓"; color:var(--good-ink); font-weight:700; }
+  .topic.mis { border-color:color-mix(in srgb,var(--bad) 50%,transparent); }
+  .topic.mis::before { content:"✕"; color:var(--bad-ink); font-weight:700; }
+  .topic.ext::before { content:"+"; color:var(--accent); font-weight:700; }
+  .tgroup { margin-bottom:12px; } .tgroup .lab { font-size:12px; color:var(--muted); margin-bottom:6px; }
+
+  .donut-row { display:flex; gap:18px; align-items:center; margin-bottom:14px; }
+
+  .quals { display:grid; gap:12px; }
+  .qual { display:grid; grid-template-columns:140px 92px 1fr; gap:12px; align-items:start; font-size:13px; }
+  .qual .n { font-weight:600; }
+  .meter { display:flex; gap:3px; padding-top:5px; } .meter i { width:20px; height:8px; border-radius:3px; background:var(--track); }
+  .meter i.on { background:var(--accent); }
+  .qual .txt { color:var(--muted); }
+  .risk { display:inline-flex; align-items:center; gap:8px; font-weight:700; padding:6px 12px; border-radius:10px; }
+  .agent-sum { font-size:13px; color:var(--muted); margin-top:12px; padding-top:10px; border-top:1px dashed var(--line); }
+
+  details.raw summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  pre.json { font:12px/1.45 var(--mono); max-height:420px; overflow:auto; white-space:pre-wrap; }
+  pre.log { background:#0a0c10; color:#d6dae2; border:1px solid var(--line); border-radius:12px; padding:14px; height:62vh; overflow:auto;
+            font:12px/1.5 var(--mono); white-space:pre-wrap; word-break:break-word; margin:0; }
+  .err { color:#ff7b7b; } .wrn { color:#f2c14e; } .hdr { color:#6fb1ff; font-weight:bold; } .okl { color:#4fd06a; }
+  .text { white-space:pre-wrap; max-height:420px; overflow:auto; font-size:13.5px; line-height:1.65; }
+
+  .offline { background:var(--bad); color:#fff; padding:8px 20px; display:flex; gap:12px; align-items:center; font-weight:600; }
+  .offline span { font-weight:400; opacity:.9; }
+  .nodes { display:flex; gap:8px; }
+  .node { display:inline-flex; gap:6px; align-items:center; font-size:12px; padding:3px 10px; border-radius:20px; border:1px solid var(--line); color:var(--muted); cursor:pointer; }
+  .node i { width:8px; height:8px; border-radius:50%; background:var(--faint); }
+  .node.on i { background:var(--good); box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 25%,transparent); }
+  .node.off i { background:var(--bad); }
+  table.nt { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.nt td, table.nt th { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); }
+  table.nt th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  #login { max-width:380px; margin:12vh auto; padding:30px; }
+  #login input { width:100%; margin:6px 0 14px; }
+  #login .err { color:var(--bad-ink); min-height:20px; }
+  .placeholder { display:grid; place-items:center; height:60vh; color:var(--muted); text-align:center; }
+
+  @media print {
+    header.top, aside, .tabs, .stepper, .now, #rep, #print, .nav { display:none !important; }
+    main.split { display:block; height:auto; } .view { overflow:visible; padding:0; }
+    body { background:#fff; }
+  }
+</style>
+</head>
+<body>
+<div id="login" class="card hidden">
+  <div class="brand" style="margin-bottom:18px"><div class="logo">◧</div>BoardSYNC monitor</div>
+  <label class="muted">Email<input id="em" autocomplete="username"></label>
+  <label class="muted">Password<input id="pw" type="password" autocomplete="current-password"></label>
+  <button class="primary" id="go" style="width:100%">Sign in</button>
+  <p id="lerr" class="err"></p>
+</div>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><div class="logo">◧</div>BoardSYNC</div>
+    <nav class="nav row"><button id="tSess" class="on">Lectures</button><button id="tNodes">Connections</button><button id="tSvc">Server logs</button></nav>
+    <div class="nodes" id="nodes"></div>
+    <div class="who"><button class="ghost" id="theme" title="Switch light / dark">☀ Light</button>
+      <div class="avatar" id="av"></div><div style="white-space:nowrap"><div id="whoN" style="font-weight:600;line-height:1.1"></div><div id="whoR" class="faint" style="font-size:11px"></div></div>
+      <button class="ghost" id="out">Sign out</button></div>
+  </header>
+  <div class="offline hidden" id="offline">⚠ Can't reach the BoardSYNC server. <span>Is it running? Retrying automatically every few seconds…</span></div>
+
+  <main class="split" id="pSess">
+    <aside>
+      <div class="stats" id="stats"></div>
+      <div class="filters">
+        <input id="q" placeholder="Search teacher, subject, topic…">
+        <div class="chips" id="fchips"></div>
+      </div>
+      <div id="list"></div>
+    </aside>
+    <section class="view" id="detail"><div class="placeholder">Pick a lecture on the left.</div></section>
+  </main>
+
+  <main id="pNodes" class="hidden" style="height:calc(100vh - 58px)">
+    <section class="view" style="height:100%"><div class="grid g-2">
+      <div class="card"><h3>📟 Boards</h3><div id="boardsT"></div></div>
+      <div class="card"><h3>🧠 AI services on this server</h3><div id="svcT"></div></div></div>
+      <p class="faint" style="font-size:12px">A board counts as online when the app has talked to the server in the last 30 seconds (it checks every 10 seconds while open).</p>
+    </section>
+  </main>
+
+  <main id="pSvc" class="hidden" style="height:calc(100vh - 58px)">
+    <section class="view" style="height:100%">
+      <div class="row"><select id="svc"></select>
+        <label class="muted"><input type="checkbox" id="svcFollow" checked> follow live</label>
+        <span class="faint" id="svcInfo"></span></div>
+      <pre class="log" id="svcLog" style="margin-top:12px;height:calc(100vh - 150px)"></pre>
+    </section>
+  </main>
+</div>
+<div class="tip hidden" id="tip"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem("bs_token"), me = null, current = null, tab = null, timers = [], sessions = [], filter = "ALL";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pct = v => { v = Number(v); if (!isFinite(v)) return 0; if (v <= 10) v *= 10; return Math.max(0, Math.min(100, Math.round(v))); };
+
+function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("bs_theme", t);
+  $("theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; }
+setTheme(localStorage.getItem("bs_theme") || "dark");
+$("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+/* ---------- api / auth ---------- */
+function setOffline(off) { $("offline").classList.toggle("hidden", !off); }
+async function api(path, opts = {}) {
+  let r;
+  try { r = await fetch(path, {...opts, headers: {...(opts.headers||{}), Authorization: "Bearer " + token}}); }
+  catch (e) { setOffline(true); throw new Error("server unreachable"); }
+  setOffline(false);
+  if (r.status === 401) { signOut(); throw new Error("signed out"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.text();
+}
+$("go").onclick = async () => {
+  $("lerr").textContent = "";
+  const r = await fetch("/api/v1/auth/login", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({email: $("em").value, password: $("pw").value})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $("lerr").textContent = j.detail || "Sign-in failed"; return; }
+  token = j.access_token; localStorage.setItem("bs_token", token); start();
+};
+$("pw").onkeydown = e => { if (e.key === "Enter") $("go").click(); };
+function signOut() { localStorage.removeItem("bs_token"); token = null; timers.forEach(clearInterval); timers = [];
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
+$("out").onclick = () => { fetch("/api/v1/auth/logout", {method:"POST", headers:{Authorization:"Bearer " + token}}); signOut(); };
+$("tSess").onclick = () => showTab("Sess");
+$("tSvc").onclick = () => showTab("Svc");
+$("tNodes").onclick = () => showTab("Nodes");
+function showTab(t) {
+  ["Sess", "Svc", "Nodes"].forEach(x => { $("t" + x).classList.toggle("on", x === t); $("p" + x).classList.toggle("hidden", x !== t); });
+  if (t === "Svc") loadServices();
+  if (t === "Nodes") loadNodes();
+}
+async function loadNodes() {
+  const n = await api("/api/v1/nodes").catch(() => null);
+  if (!n) { $("nodes").innerHTML = `<span class="node off"><i></i>Server offline</span>`; return; }
+  const bOn = n.boards.filter(b => b.online).length, need = n.services.filter(x => x.required), needOk = need.every(x => x.online);
+  $("nodes").innerHTML = `<span class="node on" title="This page is connected to the server"><i></i>Server</span>
+    <span class="node ${bOn ? "on" : "off"}" title="Boards with the app open"><i></i>${bOn} board${bOn === 1 ? "" : "s"} online</span>
+    <span class="node ${needOk ? "on" : "off"}" title="${esc(need.map(x => x.name + (x.online ? " ✓" : " ✕")).join(", "))}"><i></i>AI model</span>`;
+  document.querySelectorAll("#nodes .node").forEach(el => el.onclick = () => showTab("Nodes"));
+  const ago = s => s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  $("boardsT").innerHTML = n.boards.length ? `<table class="nt"><tr><th>Board</th><th>Signed in as</th><th>Status</th><th>Last seen</th></tr>
+    ${n.boards.map(b => `<tr><td>${esc(b.ip)}</td><td>${esc(b.user || "–")}</td>
+      <td><span class="node ${b.online ? "on" : "off"}" style="cursor:default"><i></i>${b.online ? "Online" : "Offline"}</span></td><td class="muted">${ago(b.secondsAgo)}</td></tr>`).join("")}</table>`
+    : `<div class="empty">No board has connected since the server started.</div>`;
+  $("svcT").innerHTML = `<table class="nt"><tr><th>Service</th><th>Port</th><th>Status</th></tr>
+    ${n.services.map(x => `<tr><td>${esc(x.name)}${x.required ? ' <span class="faint">(needed for analysis)</span>' : ""}</td><td class="muted">${x.port}</td>
+      <td><span class="node ${x.online ? "on" : "off"}" style="cursor:default"><i></i>${x.online ? "Running" : "Not running"}</span></td></tr>`).join("")}</table>`;
+}
+
+async function start() {
+  try { me = await api("/api/v1/auth/me"); } catch { $("login").classList.remove("hidden"); return; }
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("whoN").textContent = me.name; $("whoR").textContent = me.role === "admin" ? "Administrator" : "Teacher";
+  $("av").textContent = (me.name || "?").trim().split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  $("tSvc").classList.toggle("hidden", me.role !== "admin");
+  await loadList();
+  timers.push(setInterval(loadList, 5000));
+  timers.push(setInterval(() => refreshDetail(false), 2000));
+  timers.push(setInterval(refreshService, 2000));
+  loadNodes(); timers.push(setInterval(loadNodes, 5000));
+}
+
+/* ---------- score helpers ---------- */
+function band(score) {
+  if (score >= 80) return {label:"Excellent", color:"var(--good)", ic:"★"};
+  if (score >= 65) return {label:"Good", color:"var(--good)", ic:"✓"};
+  if (score >= 50) return {label:"Fair", color:"var(--warn)", ic:"!"};
+  return {label:"Needs improvement", color:"var(--bad)", ic:"↓"};
+}
+function ring(score, size, stroke, unreliable) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = score == null ? 0 : score;
+  const col = score == null ? "var(--line)" : unreliable ? "var(--faint)" : band(v).color;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${stroke}"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c * v / 100} ${c}" transform="rotate(-90 ${size/2} ${size/2})"/>
+    <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" fill="var(--text)" font-weight="700" font-size="${size * .3}">${score == null ? "–" : Math.round(v)}</text></svg>`;
+}
+function gauge(score, unreliable) {
+  // 240° arc gauge with band segments underneath
+  const W = 260, cx = 130, cy = 132, R = 96, sw = 18, start = 150, sweep = 240;
+  const pt = (deg, rad) => [cx + rad * Math.cos(deg * Math.PI / 180), cy + rad * Math.sin(deg * Math.PI / 180)];
+  const arc = (a0, a1, rad) => { const [x0, y0] = pt(a0, rad), [x1, y1] = pt(a1, rad);
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${rad} ${rad} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const v = Math.max(0, Math.min(100, score)), b = band(v), end = start + sweep * v / 100;
+  const col = unreliable ? "var(--faint)" : b.color;
+  const ticks = [50, 65, 80].map(t => { const a = start + sweep * t / 100, [x0, y0] = pt(a, R - sw/2 - 4), [x1, y1] = pt(a, R + sw/2 + 4);
+    const [lx, ly] = pt(a, R + sw/2 + 14);
+    return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--bg)" stroke-width="3"/>
+            <text x="${lx}" y="${ly}" fill="var(--faint)" font-size="10" text-anchor="middle" dominant-baseline="central">${t}</text>`; }).join("");
+  return `<svg width="${W}" height="212" viewBox="0 0 ${W} 212" role="img" aria-label="Overall score ${Math.round(v)} of 100">
+    <path d="${arc(start, start + sweep, R)}" fill="none" stroke="var(--track)" stroke-width="${sw}" stroke-linecap="round"/>
+    ${v > 0 ? `<path d="${arc(start, Math.max(end, start + 0.5), R)}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>` : ""}
+    ${ticks}
+    <text x="${cx}" y="${cy - 6}" text-anchor="middle" fill="var(--text)" font-size="54" font-weight="800">${Math.round(v)}</text>
+    <text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="var(--muted)" font-size="13">out of 100</text></svg>`;
+}
+function level(text) {
+  const t = String(text || "").toLowerCase();
+  if (!t || /not (observed|used|applicable|available|mentioned)|^none|^no\b|absent|n\/a/.test(t)) return 0;
+  if (/excellent|very high|extensive|frequent|strong|high|effective|good|active/.test(t)) return 4 - (/good|active/.test(t) && !/very|excellent/.test(t) ? 1 : 0);
+  if (/moderate|medium|some|average|occasional|partial|fair/.test(t)) return 2;
+  if (/low|rare|minimal|limited|poor|weak|little|few/.test(t)) return 1;
+  return null;
+}
+function quality(ev) {
+  const why = [], st = ev.session.status;
+  if (st !== "COMPLETED") return {level:"ok", why};
+  if (!ev.transcript.trim()) why.push(["bad", "No speech was transcribed, so nothing the teacher said was analysed."]);
+  else if (ev.words < 150) why.push(["warn", `Only ${ev.words} words were transcribed, which is very little for a lecture.`]);
+  if (ev.frames <= 1) why.push(["warn", `Only ${ev.frames} board frame was captured, so board content is missing or almost empty.`]);
+  const risk = String((ev.evaluation?.audit || {}).hallucination_risk || "").toLowerCase();
+  if (/high/.test(risk)) why.push(["warn", "The audit agent rated the risk of made-up findings as high."]);
+  return {level: why.some(w => w[0] === "bad") ? "bad" : why.length ? "warn" : "ok", why};
+}
+
+/* ---------- session list ---------- */
+async function loadList() {
+  sessions = await api("/session").catch(() => sessions);
+  renderStats(); renderList();
+  if (!current && sessions.length) openSession(sessions[0].sessionId);
+}
+function renderStats() {
+  const done = sessions.filter(s => s.status === "COMPLETED" && s.score != null);
+  const avg = done.length ? Math.round(done.reduce((a, s) => a + s.score, 0) / done.length) : "–";
+  const proc = sessions.filter(s => s.status === "PROCESSING").length, fail = sessions.filter(s => s.status === "FAILED").length;
+  $("stats").innerHTML = [["Lectures", sessions.length], ["Avg score", avg], ["Analysing", proc], ["Failed", fail]]
+    .map(([k, v]) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+  const counts = {ALL: sessions.length};
+  sessions.forEach(s => counts[s.status] = (counts[s.status] || 0) + 1);
+  $("fchips").innerHTML = [["ALL", "All"], ["COMPLETED", "Done"], ["PROCESSING", "Analysing"], ["FAILED", "Failed"]]
+    .map(([k, l]) => `<button class="chip ${filter === k ? "on" : ""}" data-f="${k}">${l} ${counts[k] || 0}</button>`).join("");
+  document.querySelectorAll("#fchips .chip").forEach(b => b.onclick = () => { filter = b.dataset.f; renderStats(); renderList(); });
+}
+$("q").oninput = () => renderList();
+function statusPill(st) {
+  const lab = {COMPLETED:"Done", PROCESSING:"Analysing", FAILED:"Failed", QUEUED:"Queued", PENDING:"Queued"}[st] || st;
+  return `<span class="pill s-${esc(st)}">${st === "PROCESSING" ? '<i class="spin"></i>' : st === "COMPLETED" ? "✓" : st === "FAILED" ? "✕" : ""}${esc(lab)}</span>`;
+}
+function fmtDur(sec) { sec = Math.round(sec || 0); if (!sec) return ""; const m = Math.floor(sec / 60); return m ? `${m} min ${sec % 60 ? (sec % 60) + " s" : ""}` : `${sec} s`; }
+function renderList() {
+  const q = $("q").value.trim().toLowerCase();
+  const list = sessions.filter(s => (filter === "ALL" || s.status === filter) &&
+    (!q || [s.teacherName, s.subject, s.topic, s.sessionId, s.classRoom].join(" ").toLowerCase().includes(q)));
+  $("list").innerHTML = list.map(s => `
+    <div class="sess ${s.sessionId === current ? "on" : ""}" data-id="${esc(s.sessionId)}">
+      <div class="mini">${ring(s.status === "COMPLETED" ? s.score : null, 44, 5)}</div>
+      <div class="body">
+        <div class="row" style="gap:6px;flex-wrap:nowrap"><span class="t grow">${esc(s.subject || "Lecture")}</span>${statusPill(s.status)}</div>
+        <div class="m">${esc(s.teacherName || "")}${s.topic ? " · " + esc(s.topic) : ""}</div>
+        <div class="m faint">${new Date(s.date).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})}${s.durationSeconds ? " · " + fmtDur(s.durationSeconds) : ""}</div>
+      </div>
+    </div>`).join("") || `<p class="muted" style="padding:16px">${sessions.length ? "No lecture matches." : "No lectures yet."}</p>`;
+  document.querySelectorAll(".sess").forEach(el => el.onclick = () => openSession(el.dataset.id));
+}
+
+/* ---------- detail ---------- */
+let lastEval = null;
+async function openSession(id) {
+  current = id; tab = null; lastEval = null;
+  document.querySelectorAll(".sess").forEach(el => el.classList.toggle("on", el.dataset.id === id));
+  $("detail").innerHTML = `<div class="placeholder">Loading…</div>`;
+  await refreshDetail(true);
+}
+async function refreshDetail(force) {
+  if (!current || !token || $("pSess").classList.contains("hidden")) return;
+  const id = current;
+  const settled = lastEval && lastEval.session.sessionId === id && lastEval.session.status !== "PROCESSING";
+  if (!force && settled && tab !== "log") return;
+  const ev = await api(`/session/${encodeURIComponent(id)}/evaluation`).catch(() => null);
+  if (!ev || id !== current) return;
+  if (!tab) tab = ev.session.status === "COMPLETED" && ev.evaluation ? "report" : "log";
+  const changed = force || !lastEval || lastEval.session.status !== ev.session.status;
+  lastEval = ev;
+  if (changed) renderDetail(ev); else renderStepper(ev);
+  if (tab === "log") {
+    const log = await api(`/session/${encodeURIComponent(id)}/log?lines=1500`).catch(e => "Could not load log: " + e.message);
+    showLog($("slog"), log, $("follow") && $("follow").checked);
+  }
+}
+
+function renderStepper(ev) {
+  const el = $("stepper"); if (!el) return;
+  const st = (ev.progress && ev.progress.stages) || {}, sess = ev.session.status;
+  const map = v => /COMPLETE|DONE|OK/i.test(v) ? "done" : /RUN/i.test(v) ? (sess === "PROCESSING" ? "run" : "fail") : /FAIL|ERROR/i.test(v) ? "fail" : /SKIP/i.test(v) ? "skip" : "";
+  const steps = [
+    ["Uploaded", "done", "Lecture received", "⇪"],
+    ["Board (vision)", map(st.vision || (sess === "COMPLETED" ? "COMPLETE" : "")), st.vision || "", "▣"],
+    ["Speech (audio)", map(st.audio || (sess === "COMPLETED" ? "COMPLETE" : "")), st.audio || "", "♪"],
+    ["AI evaluation", map(st.reasoning || (sess === "COMPLETED" ? "COMPLETE" : "")), st.reasoning || "", "✦"],
+    ["Report", sess === "COMPLETED" ? "done" : sess === "FAILED" ? "fail" : "", sess === "COMPLETED" ? "Ready" : sess === "FAILED" ? "Not produced" : "Waiting", "▤"],
+  ];
+  el.innerHTML = steps.map(([l, c, sub, icon]) => `<div class="step ${c}"><div class="dot">${c === "done" ? "✓" : c === "fail" ? "✕" : c === "run" ? '<i class="spin"></i>' : icon}</div>
+      <div class="lbl">${l}</div><div class="sub">${esc(String(sub).toLowerCase())}</div></div>`).join("");
+  $("now").textContent = sess === "PROCESSING" && ev.progress && ev.progress.stage ? "Now: " + ev.progress.stage : "";
+}
+
+function renderDetail(ev) {
+  const s = ev.session;
+  $("detail").innerHTML = `
+    <div class="dhead row" style="align-items:flex-start">
+      <div class="grow"><div class="row"><h2>${esc(s.subject || "Lecture")}</h2>${statusPill(s.status)}</div>
+        <div class="meta">
+          ${s.teacherName ? `<span data-i="👤">${esc(s.teacherName)}</span>` : ""}
+          ${s.topic ? `<span data-i="📘">${esc(s.topic)}</span>` : ""}
+          ${s.classRoom ? `<span data-i="🏫">${esc(s.classRoom)}</span>` : ""}
+          <span data-i="🗓">${new Date(s.date).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})}</span>
+          ${s.durationSeconds ? `<span data-i="⏱">${fmtDur(s.durationSeconds)}</span>` : ""}
+          <span class="faint">${esc(s.sessionId)}</span></div></div>
+      <button id="print" class="ghost" title="Print or save as PDF">⎙ Print</button>
+      <button id="rep">↻ Re-analyse</button>
+    </div>
+    <div class="stepper" id="stepper"></div><div class="now" id="now"></div>
+    <div class="tabs"><button data-t="report">Evaluation report</button><button data-t="log">Live log</button><button data-t="inputs">Transcript &amp; board</button></div>
+    <div id="body"></div>`;
+  renderStepper(ev);
+  $("print").onclick = () => { if (tab !== "report") { tab = "report"; renderDetail(lastEval); } setTimeout(() => window.print(), 300); };
+  $("rep").onclick = async () => {
+    if (!confirm("Run the AI analysis again on this lecture? The current report will be replaced.")) return;
+    try { await api(`/session/${encodeURIComponent(s.sessionId)}/reprocess`, {method:"POST"}); tab = "log"; await loadList(); await refreshDetail(true); }
+    catch (e) { alert(e.message); }
+  };
+  document.querySelectorAll("#detail .tabs button").forEach(b => {
+    b.classList.toggle("on", b.dataset.t === tab);
+    b.onclick = () => { tab = b.dataset.t; renderDetail(lastEval); if (tab === "log") refreshDetail(true); };
+  });
+  const body = $("body");
+  if (tab === "log") body.innerHTML = `<div class="row" style="margin-bottom:8px"><label class="muted"><input type="checkbox" id="follow" checked> follow live</label>
+      <span class="faint">refreshes every 2 seconds</span></div><pre class="log" id="slog">Loading…</pre>`;
+  else if (tab === "report") { body.innerHTML = renderReport(ev); wireBars(); }
+  else body.innerHTML = renderInputs(ev);
+}
+
+/* ---------- the visual report ---------- */
+const item = (cls, ic) => t => `<li><span class="ic ${cls}">${ic}</span><span>${esc(typeof t === "string" ? t : JSON.stringify(t))}</span></li>`;
+const items = (arr, cls, ic) => arr && arr.length ? `<ul class="items">${arr.map(item(cls, ic)).join("")}</ul>` : `<div class="empty">Nothing reported.</div>`;
+
+function renderReport(ev) {
+  if (!ev.evaluation) return `<div class="placeholder">${ev.session.status === "PROCESSING"
+      ? "<div><div class='spin' style='width:22px;height:22px'></div><p>The AI is analysing this lecture. The report appears here when it finishes.</p></div>"
+      : ev.session.status === "FAILED" ? "<p>The analysis failed. Open <b>Live log</b> to see why, then press Re-analyse.</p>" : "<p>No evaluation report yet.</p>"}</div>`;
+  const E = ev.evaluation, r = ev.summary || {}, rep = E.report || {}, cur = E.curriculum || {}, ped = E.pedagogy || {},
+        vis = E.visual_learning || {}, eng = E.engagement || {}, evi = E.evidence || {}, aud = E.audit || {};
+  const q = quality(ev), score = r.overallScore || 0, b = band(score);
+  const trust = q.level === "ok" ? "" : `<div class="trust ${q.level}"><span class="ic">${q.level === "bad" ? "⛔" : "⚠️"}</span>
+      <div><b>${q.level === "bad" ? "This report is not reliable" : "Read this report with care"}</b>
+      <ul>${q.why.map(w => `<li>${esc(w[1])}</li>`).join("")}</ul>
+      <div class="faint" style="margin-top:4px">Fix the recording and press Re-analyse to get a trustworthy score.</div></div></div>`;
+
+  const metrics = [
+    ["Topic coverage", "Share of the planned topics taught", r.lessonCoverage ?? pct(cur.coverage_percentage)],
+    ["Clarity", "How clearly concepts were explained", r.voiceClarity ?? pct(ped.clarity_score)],
+    ["Lesson flow", "Logical order and pacing", r.lessonFlow ?? pct(ped.flow_score)],
+    ["Examples & visuals", "Use of examples to explain ideas", r.visualTeachingScore ?? pct(ped.example_score)],
+    ["Teacher talk time", "Share of the lecture with speech", r.speakingTime],
+  ];
+  const bars = metrics.map(([n, d, v]) => {
+    const has = v != null && v > 0;
+    return `<div class="bar ${has ? "" : "na"}" data-tip="${esc(n)}: ${has ? Math.round(v) + " / 100" : "not measured"}. ${esc(d)}.">
+      <div class="name">${n}<small>${d}</small></div>
+      <div class="track">${[50, 65, 80].map(t => `<span class="tick" style="left:${t}%"></span>`).join("")}<div class="fill" data-w="${has ? v : 0}"></div></div>
+      <div class="val">${has ? Math.round(v) : "n/a"}</div></div>`; }).join("");
+
+  const covered = cur.covered_topics || [], missing = cur.missing_topics || [], extra = cur.extra_topics || [];
+  const nTopics = covered.length + missing.length;
+  const topics = (arr, cls) => arr.map(t => `<span class="topic ${cls}">${esc(t)}</span>`).join("");
+
+  const qual = (obj, fields) => fields.filter(([k]) => obj[k]).map(([k, label]) => {
+    const lv = level(obj[k]);
+    return `<div class="qual"><div class="n">${label}</div>
+      <div class="meter" title="${lv == null ? "Not rated" : lv + " of 4"}">${[1,2,3,4].map(i => `<i class="${lv != null && i <= lv ? "on" : ""}"></i>`).join("")}</div>
+      <div class="txt">${esc(obj[k])}</div></div>`; }).join("") || `<div class="empty">Not assessed.</div>`;
+
+  const riskT = String(aud.hallucination_risk || "unknown"), riskL = riskT.toLowerCase();
+  const riskC = /high/.test(riskL) ? ["var(--bad)", "⚠"] : /medium|moderate/.test(riskL) ? ["#c98a00", "!"] : /low/.test(riskL) ? ["var(--good)", "✓"] : ["var(--faint)", "?"];
+
+  return trust + `
+  <div class="grid g-hero">
+    <div class="card gauge-wrap">
+      <h3 style="align-self:flex-start">Overall score</h3>
+      ${gauge(score, q.level === "bad")}
+      <div class="band" style="color:${q.level === "bad" ? "var(--muted)" : "var(--text)"}"><span class="ic" style="background:${q.level === "bad" ? "var(--faint)" : b.color}">${b.ic}</span>${q.level === "bad" ? "Not reliable" : b.label}</div>
+      <div class="scale">
+        <div style="border-color:var(--bad)">0–49<br>Needs work</div><div style="border-color:var(--warn)">50–64<br>Fair</div>
+        <div style="border-color:var(--good)">65–79<br>Good</div><div style="border-color:var(--good)">80+<br>Excellent</div></div>
+    </div>
+    <div class="card summary">
+      <h3>Summary</h3>
+      <p>${esc(r.executiveSummary || rep.executive_summary || "No summary was produced.")}</p>
+      ${r.finalVerdict || rep.final_verdict ? `<div class="verdict"><b>Verdict:</b> ${esc(r.finalVerdict || rep.final_verdict)}</div>` : ""}
+      <div class="tiles">
+        <div class="tile"><div class="v">${fmtDur(ev.session.durationSeconds) || "–"}</div><div class="k">Lecture length</div></div>
+        <div class="tile"><div class="v">${ev.words}</div><div class="k">Words transcribed</div></div>
+        <div class="tile"><div class="v">${ev.frames}</div><div class="k">Board frames</div></div>
+        <div class="tile"><div class="v">${nTopics ? `${covered.length}/${nTopics}` : "–"}</div><div class="k">Topics covered</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Score breakdown</h3>
+    <div class="bars">${bars}</div>
+    <div class="axis" style="margin-top:6px"><div></div><div><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div><div></div></div>
+    <div class="faint" style="font-size:11px;margin-top:6px">Tick marks show the 50 / 65 / 80 band limits. Hover a bar for details.</div>
+  </div>
+
+  <div class="grid g-3">
+    <div class="card"><h3><span class="ic g" style="width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px">✓</span>Strengths</h3>${items(r.strengths || rep.strengths, "g", "✓")}</div>
+    <div class="card"><h3><span class="ic w" style="width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px">↗</span>To improve</h3>${items(r.weaknesses || rep.areas_for_improvement, "w", "↗")}</div>
+    <div class="card"><h3><span class="ic b" style="width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px">💡</span>Recommendations</h3>${items(r.recommendations || rep.recommendations, "b", "→")}</div>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card"><h3>📚 Curriculum coverage</h3>
+      <div class="donut-row">${ring(pct(cur.coverage_percentage), 86, 10)}
+        <div><div style="font-weight:700;font-size:15px">${pct(cur.coverage_percentage)}% of the syllabus topics</div>
+        <div class="muted" style="font-size:13px">${covered.length} covered · ${missing.length} missing · ${extra.length} extra</div></div></div>
+      ${covered.length ? `<div class="tgroup"><div class="lab">Covered</div><div class="topics">${topics(covered, "cov")}</div></div>` : ""}
+      ${missing.length ? `<div class="tgroup"><div class="lab">Missing</div><div class="topics">${topics(missing, "mis")}</div></div>` : ""}
+      ${extra.length ? `<div class="tgroup"><div class="lab">Beyond the syllabus</div><div class="topics">${topics(extra, "ext")}</div></div>` : ""}
+      ${cur.summary ? `<div class="agent-sum">${esc(cur.summary)}</div>` : ""}</div>
+    <div class="card"><h3>🎓 Teaching style</h3>
+      <div class="grid g-2" style="gap:12px;margin:0">
+        <div><div class="lab muted" style="font-size:12px;margin-bottom:6px">What worked</div>${items(ped.strengths, "g", "✓")}</div>
+        <div><div class="lab muted" style="font-size:12px;margin-bottom:6px">What held it back</div>${items(ped.weaknesses, "w", "↗")}</div></div>
+      ${ped.summary ? `<div class="agent-sum">${esc(ped.summary)}</div>` : ""}</div>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card"><h3>🖼 Visual teaching</h3><div class="quals">${qual(vis, [["ppt_usage", "Slides"], ["diagram_usage", "Diagrams"], ["formula_usage", "Formulas"], ["code_demonstration", "Code demos"], ["visual_effectiveness", "Effectiveness"]])}</div>
+      ${vis.summary ? `<div class="agent-sum">${esc(vis.summary)}</div>` : ""}</div>
+    <div class="card"><h3>🙋 Student engagement</h3><div class="quals">${qual(eng, [["interaction_level", "Interaction"], ["question_frequency", "Questions"], ["participation_level", "Participation"], ["discussion_quality", "Discussion"]])}</div>
+      ${eng.summary ? `<div class="agent-sum">${esc(eng.summary)}</div>` : ""}</div>
+  </div>
+
+  <div class="grid g-2">
+    <div class="card"><h3>🔎 Evidence from the lecture</h3>${items([...(evi.evidence_points || []), ...(evi.supporting_observations || [])], "b", "•")}
+      ${evi.summary ? `<div class="agent-sum">${esc(evi.summary)}</div>` : ""}</div>
+    <div class="card"><h3>🛡 Audit</h3>
+      <div class="risk" style="background:color-mix(in srgb,${riskC[0]} 14%,transparent)"><span class="ic" style="background:${riskC[0]};width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff">${riskC[1]}</span>
+        Risk of made-up findings: ${esc(riskT)}</div>
+      <div style="margin-top:12px">${(aud.inconsistencies || []).length + (aud.unsupported_claims || []).length
+        ? items([...(aud.inconsistencies || []), ...(aud.unsupported_claims || [])], "r", "!") : `<div class="empty">No inconsistencies or unsupported claims found.</div>`}</div>
+      ${aud.audit_summary ? `<div class="agent-sum">${esc(aud.audit_summary)}</div>` : ""}</div>
+  </div>
+
+  <details class="card raw"><summary>Raw AI output (JSON)</summary><pre class="json">${esc(JSON.stringify(E, null, 2))}</pre></details>`;
+}
+
+function wireBars() {
+  requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
+  const tip = $("tip");
+  document.querySelectorAll("[data-tip]").forEach(el => {
+    el.onmousemove = e => { tip.textContent = el.dataset.tip; tip.classList.remove("hidden");
+      tip.style.left = Math.min(e.clientX + 14, innerWidth - 280) + "px"; tip.style.top = (e.clientY + 14) + "px"; };
+    el.onmouseleave = () => tip.classList.add("hidden");
+  });
+}
+
+function renderInputs(ev) {
+  return `<div class="grid g-2">
+    <div class="card"><h3>🎙 Transcript · ${ev.words} words · ${ev.utterances} utterances</h3><div class="text">${esc(ev.transcript) || '<span class="empty">Empty: no speech was transcribed.</span>'}</div></div>
+    <div class="card"><h3>🖥 Board content · ${ev.frames} frames</h3><div class="text">${esc(ev.board) || '<span class="empty">No board text.</span>'}</div></div></div>`;
+}
+
+function showLog(pre, text, follow) {
+  if (!pre) return;
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+  pre.innerHTML = esc(text).split("\n").map(l =>
+    /^=====/.test(l) ? `<span class="hdr">${l}</span>` :
+    /error|traceback|exception|failed/i.test(l) ? `<span class="err">${l}</span>` :
+    /warn/i.test(l) ? `<span class="wrn">${l}</span>` :
+    /complete|success|done\b/i.test(l) ? `<span class="okl">${l}</span>` : l).join("\n");
+  if ((follow && atBottom) || pre.dataset.first !== "0") { pre.scrollTop = pre.scrollHeight; pre.dataset.first = "0"; }
+}
+
+/* ---------- service logs ---------- */
+async function loadServices() {
+  const j = await api("/admin/logs").catch(e => ({logs: [], dir: e.message}));
+  const sel = $("svc"), prev = sel.value;
+  sel.innerHTML = j.logs.map(n => `<option>${esc(n)}</option>`).join("");
+  if (prev && j.logs.includes(prev)) sel.value = prev;
+  $("svcInfo").textContent = j.logs.length ? j.dir : "No logs found in " + j.dir;
+  sel.onchange = () => { $("svcLog").dataset.first = "1"; refreshService(); };
+  refreshService();
+}
+async function refreshService() {
+  if ($("pSvc").classList.contains("hidden") || !$("svc").value || !token) return;
+  const t = await api(`/admin/logs/${encodeURIComponent($("svc").value)}?lines=1500`).catch(e => "Could not load: " + e.message);
+  showLog($("svcLog"), t, $("svcFollow").checked);
+}
+
+if (token) start(); else $("login").classList.remove("hidden");
+</script>
+</body>
+</html>

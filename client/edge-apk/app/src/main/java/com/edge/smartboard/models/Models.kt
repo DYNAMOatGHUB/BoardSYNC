@@ -2,6 +2,7 @@ package com.edge.smartboard.models
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.google.gson.annotations.SerializedName
 
 // ─── Auth ────────────────────────────────────────────────
 data class LoginRequest(
@@ -173,8 +174,83 @@ data class Report(
     val curriculumAlignment: Float,
     val strengths: List<String>,
     val weaknesses: List<String>,
-    val recommendations: List<String>
+    val recommendations: List<String>,
+    val lessonFlow: Float = 0f,
+    val executiveSummary: String? = null,
+    val finalVerdict: String? = null
 )
+
+// ─── Full AI evaluation (GET /session/{id}/evaluation) ──────
+// The agents are LLMs, so every field is optional and loosely typed: lists may hold non-strings and
+// numbers may arrive as text. Use the helpers below instead of reading the raw fields.
+data class SessionEvaluation(
+    val session: Map<String, Any?>? = null,
+    val summary: Report? = null,
+    val evaluation: AgentOutputs? = null,
+    val transcript: String? = null,
+    val words: Int = 0,
+    val utterances: Int = 0,
+    val frames: Int = 0,
+    val board: String? = null
+) {
+    fun sessionText(key: String): String = session?.get(key)?.toString().orEmpty()
+    val durationSeconds: Int get() = (session?.get("durationSeconds") as? Number)?.toInt() ?: 0
+    val status: String get() = sessionText("status")
+}
+
+data class AgentOutputs(
+    val report: FinalReportOut? = null,
+    val curriculum: CurriculumOut? = null,
+    val pedagogy: PedagogyOut? = null,
+    @SerializedName("visual_learning") val visualLearning: Map<String, Any?>? = null,
+    val engagement: Map<String, Any?>? = null,
+    val evidence: EvidenceOut? = null,
+    val audit: AuditOut? = null
+)
+
+data class FinalReportOut(
+    @SerializedName("executive_summary") val executiveSummary: String? = null,
+    @SerializedName("final_verdict") val finalVerdict: String? = null
+)
+
+data class CurriculumOut(
+    @SerializedName("coverage_percentage") val coveragePercentage: Any? = null,
+    @SerializedName("covered_topics") val coveredTopics: List<Any?>? = null,
+    @SerializedName("missing_topics") val missingTopics: List<Any?>? = null,
+    @SerializedName("extra_topics") val extraTopics: List<Any?>? = null,
+    val summary: String? = null
+)
+
+data class PedagogyOut(
+    @SerializedName("clarity_score") val clarityScore: Any? = null,
+    @SerializedName("flow_score") val flowScore: Any? = null,
+    @SerializedName("example_score") val exampleScore: Any? = null,
+    val strengths: List<Any?>? = null,
+    val weaknesses: List<Any?>? = null,
+    val summary: String? = null
+)
+
+data class EvidenceOut(
+    @SerializedName("evidence_points") val evidencePoints: List<Any?>? = null,
+    @SerializedName("supporting_observations") val supportingObservations: List<Any?>? = null,
+    val summary: String? = null
+)
+
+data class AuditOut(
+    val inconsistencies: List<Any?>? = null,
+    @SerializedName("unsupported_claims") val unsupportedClaims: List<Any?>? = null,
+    @SerializedName("hallucination_risk") val hallucinationRisk: String? = null,
+    @SerializedName("audit_summary") val auditSummary: String? = null
+)
+
+/** Non-blank strings of an LLM list field. */
+fun List<Any?>?.texts(): List<String> = this.orEmpty().mapNotNull { it?.toString()?.trim() }.filter { it.isNotEmpty() }
+
+/** An agent score (0-10 or 0-100, number or text) as 0-100. */
+fun agentPct(v: Any?): Float {
+    val f = when (v) { is Number -> v.toFloat(); is String -> v.trim().removeSuffix("%").toFloatOrNull(); else -> null } ?: return 0f
+    return (if (f <= 10f) f * 10f else f).coerceIn(0f, 100f)
+}
 
 // ─── Live Processing ─────────────────────────────────────
 data class LiveFrame(

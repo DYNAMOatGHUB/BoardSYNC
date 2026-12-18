@@ -33,7 +33,6 @@ fun LoginScreen(
     val authState  by viewModel.authState.collectAsStateWithLifecycle()
     val savedUrl   by viewModel.serverUrl.collectAsStateWithLifecycle()
 
-    var serverUrl  by remember(savedUrl) { mutableStateOf(savedUrl) }
     var email      by remember { mutableStateOf("") }
     var password   by remember { mutableStateOf("") }
     var showPw     by remember { mutableStateOf(false) }
@@ -111,63 +110,20 @@ fun LoginScreen(
 
             Spacer(Modifier.height(36.dp))
 
-            // ── Server URL card ───────────────────────────────
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = surface,
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Dns,
-                            contentDescription = null,
-                            tint = primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Backend Server",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        placeholder = { Text("http://192.168.x.x:8000/", style = MaterialTheme.typography.bodySmall) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        trailingIcon = {
-                            IconButton(onClick = { viewModel.saveServerUrl(serverUrl) }) {
-                                Icon(Icons.Default.Save, null, tint = primary, modifier = Modifier.size(18.dp))
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor   = primary,
-                            unfocusedBorderColor = outline,
-                            focusedTextColor     = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor   = MaterialTheme.colorScheme.onSurface,
-                            cursorColor          = primary
-                        )
-                    )
-                    Text(
-                        "Tap 💾 to save your server URL.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            // The server address is built into the app (Settings > Advanced can change it);
+            // a banner at the top says when the server can't be reached.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Dns, contentDescription = null, tint = primary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Server " + savedUrl.ifBlank { com.edge.smartboard.BuildConfig.BASE_URL }
+                        .removePrefix("http://").removePrefix("https://").trimEnd('/'),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
             // ── Login card ────────────────────────────────────
             Surface(
@@ -268,7 +224,6 @@ fun LoginScreen(
                     // Login button
                     Button(
                         onClick = {
-                            viewModel.saveServerUrl(serverUrl)
                             viewModel.login(email, password)
                         },
                         enabled = email.isNotEmpty() && password.isNotEmpty() && authState !is AuthState.Loading,
