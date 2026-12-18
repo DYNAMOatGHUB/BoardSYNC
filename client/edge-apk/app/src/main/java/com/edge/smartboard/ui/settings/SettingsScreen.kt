@@ -164,23 +164,9 @@ fun SettingsScreen(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Theme", style = MaterialTheme.typography.titleSmall, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "Dark"  to ThemeMode.DARK,
-                        "Light" to ThemeMode.LIGHT,
-                        "Auto"  to ThemeMode.AUTO
-                    ).forEach { (label, mode) ->
-                        FilterChip(
-                            selected = themeManager.mode == mode,
-                            onClick  = { themeManager.mode = mode },
-                            label    = { Text(label) },
-                            colors   = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonPurple,
-                                selectedLabelColor = TextPrimary
-                            )
-                        )
-                    }
-                }
+                ThemePicker()
+                Text("System follows the board's own light/dark setting.",
+                    style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
         }
 
@@ -210,10 +196,10 @@ fun SettingsScreen(
         SectionHeader("About")
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsRow(Icons.Default.Info, "About Edge Smartboard AI", "Version 1.0.0 • Enterprise Edition", NeonBlue) { showAbout = !showAbout }
+                SettingsRow(Icons.Default.Info, "About BoardSYNC", "Version " + com.edge.smartboard.BuildConfig.VERSION_NAME, NeonBlue) { showAbout = !showAbout }
                 if (showAbout) {
                     Column(modifier = Modifier.padding(start = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Edge Smartboard AI", color = NeonBlue, fontWeight = FontWeight.Bold)
+                        Text("BoardSYNC \u00B7 " + com.edge.smartboard.theme.Brand.COLLEGE, color = NeonBlue, fontWeight = FontWeight.Bold)
                         Text("Built with Jetpack Compose + MVVM", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                         Text("MediaProjection • WorkManager • Hilt • Retrofit", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                         Text("Server: ${savedUrl.ifBlank { "default" }}", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -304,7 +290,7 @@ fun ProfileCard(user: UserInfo?) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(NeonBlue.copy(0.05f), NeonPurple.copy(0.05f))))
+                .background(SolidColor(NeonBlue.copy(0.05f)))
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -312,7 +298,7 @@ fun ProfileCard(user: UserInfo?) {
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(NeonBlue, NeonPurple))),
+                    .background(SolidColor(NeonBlue)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(36.dp))

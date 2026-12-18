@@ -68,13 +68,13 @@ fun SessionScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(statusColor.copy(0.05f), Color.Transparent)))
+                    .background(SolidColor(statusColor.copy(0.05f)))
                     .padding(20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier.size(56.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(NeonBlue.copy(0.3f), NeonPurple.copy(0.3f)))),
+                            .background(SolidColor(NeonBlue.copy(0.3f))),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(session.teacherName.take(2).uppercase(), color = NeonBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
@@ -114,19 +114,19 @@ fun SessionScreen(
                 ActionButton(
                     text = "Upload",
                     icon = Icons.Default.CloudUpload,
-                    gradient = Brush.linearGradient(listOf(NeonBlue, NeonPurple)),
+                    gradient = SolidColor(NeonBlue),
                     modifier = Modifier.weight(1f)
                 ) { onUpload(sessionId) }
                 ActionButton(
                     text = "Live View",
                     icon = Icons.Default.PlayCircle,
-                    gradient = Brush.linearGradient(listOf(EmeraldGreen, NeonBlue)),
+                    gradient = SolidColor(EmeraldGreen),
                     modifier = Modifier.weight(1f)
                 ) { onLive(sessionId) }
                 ActionButton(
                     text = "Report",
                     icon = Icons.Default.Description,
-                    gradient = Brush.linearGradient(listOf(NeonPurple, AccentOrange)),
+                    gradient = SolidColor(NeonBlue),
                     modifier = Modifier.weight(1f)
                 ) { onReport(sessionId) }
             }
@@ -134,7 +134,7 @@ fun SessionScreen(
                 ActionButton(
                     text = "Retry Upload",
                     icon = Icons.Default.Refresh,
-                    gradient = Brush.linearGradient(listOf(AccentGold, AccentOrange)),
+                    gradient = SolidColor(AccentGold),
                     modifier = Modifier.fillMaxWidth()
                 ) { onUpload(sessionId) }
             }

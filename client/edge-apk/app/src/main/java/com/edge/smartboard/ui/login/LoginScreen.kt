@@ -72,15 +72,15 @@ fun LoginScreen(
             // ── Logo ──────────────────────────────────────────
             Box(
                 modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(primary),
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(com.edge.smartboard.theme.BrandHeader),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.School,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = com.edge.smartboard.theme.BrandGoldFill,
                     modifier = Modifier.size(44.dp)
                 )
             }
@@ -88,21 +88,21 @@ fun LoginScreen(
             Spacer(Modifier.height(16.dp))
 
             Text(
-                "EDGE SMARTBOARD",
+                com.edge.smartboard.theme.Brand.APP,
                 style = MaterialTheme.typography.headlineMedium,
-                color = primary,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 3.sp
-            )
-            Text(
-                "AI",
-                style = MaterialTheme.typography.displaySmall,
                 color = onBg,
-                fontWeight = FontWeight.Black
+                fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                "Enterprise Classroom Intelligence Platform",
+                com.edge.smartboard.theme.Brand.COLLEGE,
+                style = MaterialTheme.typography.titleSmall,
+                color = primary,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                com.edge.smartboard.theme.Brand.COLLEGE_CITY + " \u00B7 " + com.edge.smartboard.theme.Brand.TAGLINE,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -127,10 +127,11 @@ fun LoginScreen(
 
             // ── Login card ────────────────────────────────────
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = surface,
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -138,13 +139,13 @@ fun LoginScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        "Sign In",
+                        "Sign in",
                         style = MaterialTheme.typography.headlineSmall,
                         color = onBg,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Enter your credentials to continue",
+                        "Use the account your admin gave you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -153,7 +154,7 @@ fun LoginScreen(
                     CleanTextField(
                         value = email,
                         onValueChange = { email = it; errorMsg = "" },
-                        label = "Email Address",
+                        label = "Email",
                         leadingIcon = Icons.Default.Email,
                         keyboardType = KeyboardType.Email
                     )
@@ -182,18 +183,17 @@ fun LoginScreen(
                                 colors = CheckboxDefaults.colors(checkedColor = primary)
                             )
                             Text(
-                                "Remember Me",
+                                "Keep me signed in",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        TextButton(onClick = {}) {
-                            Text(
-                                "Forgot Password?",
-                                color = primary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+                        // There is no self-service reset: an admin resets passwords in Settings > Accounts.
+                        Text(
+                            "Forgot it? Ask your admin.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
 
                     // Error
@@ -243,9 +243,8 @@ fun LoginScreen(
                                 Icon(Icons.Default.Login, null, tint = Color.White)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "LOGIN",
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 2.sp
+                                    "Sign in",
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -258,7 +257,7 @@ fun LoginScreen(
             Spacer(Modifier.height(32.dp))
 
             Text(
-                "v1.0.0 • Edge Smartboard AI",
+                "Version " + com.edge.smartboard.BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

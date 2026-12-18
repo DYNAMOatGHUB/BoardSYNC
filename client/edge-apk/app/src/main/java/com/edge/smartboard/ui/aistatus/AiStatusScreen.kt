@@ -128,7 +128,7 @@ fun GpuMemoryCard(memoryMb: Int, modifier: Modifier = Modifier) {
                 color = NeonBlue,
                 fontWeight = FontWeight.Bold
             )
-            Text("GPU VRAM", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text("GPU memory", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             Text("Used", style = MaterialTheme.typography.labelSmall, color = TextDisabled)
         }
     }
@@ -207,7 +207,7 @@ fun QueueCard(queue: QueueStatus) {
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
                             .background(
-                                Brush.horizontalGradient(listOf(statusColor.copy(0.5f), statusColor))
+                                SolidColor(statusColor)
                             )
                     )
                 }
@@ -283,9 +283,7 @@ fun PipelineVisualizer(queues: List<QueueStatus>) {
                                 .width(20.dp)
                                 .height(2.dp)
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(NeonBlue.copy(0.5f), NeonPurple.copy(0.5f))
-                                    )
+                                    SolidColor(NeonBlue.copy(0.5f))
                                 )
                         )
                     }

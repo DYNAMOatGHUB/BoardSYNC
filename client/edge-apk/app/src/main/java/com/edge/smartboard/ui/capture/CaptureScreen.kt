@@ -145,7 +145,7 @@ fun CaptureScreen(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(12.dp))
-                    Text("START BOARDSYNC", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Start recording", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -158,7 +158,7 @@ fun CaptureScreen(
                 ) {
                     Icon(Icons.Default.Stop, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(12.dp))
-                    Text("STOP & UPLOAD", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Stop and upload", color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 
                 Spacer(modifier = Modifier.height(16.dp))

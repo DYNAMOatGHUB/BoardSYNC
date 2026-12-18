@@ -143,9 +143,9 @@ fun AudioScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         when {
-                            state.isRecording && !state.isPaused -> "RECORDING"
-                            state.isPaused -> "PAUSED"
-                            else -> "IDLE"
+                            state.isRecording && !state.isPaused -> "Recording"
+                            state.isPaused -> "Paused"
+                            else -> "Ready"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when {
@@ -274,9 +274,7 @@ fun WaveformVisualizer(levels: List<Float>, isRecording: Boolean) {
                                 .height(height.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(AccentRed, NeonPurple)
-                                    )
+                                    SolidColor(AccentRed)
                                 )
                         )
                     }
@@ -330,9 +328,7 @@ fun AudioLevelMeter(levels: List<Float>) {
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(6.dp))
                         .background(
-                            Brush.horizontalGradient(
-                                listOf(EmeraldGreen, AccentGold, AccentRed)
-                            )
+                            SolidColor(EmeraldGreen)
                         )
                 )
             }
@@ -382,37 +378,34 @@ fun AudioControls(
         ) {
             if (!isRecording) {
                 GradientButton(
-                    text = if (hasPermission) "RECORD" else "GRANT MIC",
+                    text = if (hasPermission) "Record" else "Allow microphone",
                     icon = if (hasPermission) Icons.Default.FiberManualRecord else Icons.Default.Mic,
-                    gradient = Brush.linearGradient(
-                        if (hasPermission) listOf(AccentRed, Color(0xFF880E4F))
-                        else listOf(AccentGold, AccentOrange)
-                    ),
+                    gradient = SolidColor(if (hasPermission) AccentRed else AccentGold),
                     modifier = Modifier.weight(1f),
                     onClick  = if (hasPermission) onStart else onRequestPermission
                 )
             } else {
                 if (!isPaused) {
                     GradientButton(
-                        text = "PAUSE",
+                        text = "Pause",
                         icon = Icons.Default.Pause,
-                        gradient = Brush.linearGradient(listOf(AccentGold, AccentOrange)),
+                        gradient = SolidColor(AccentGold),
                         modifier = Modifier.weight(1f),
                         onClick = onPause
                     )
                 } else {
                     GradientButton(
-                        text = "RESUME",
+                        text = "Resume",
                         icon = Icons.Default.PlayArrow,
-                        gradient = Brush.linearGradient(listOf(EmeraldGreen, NeonBlue)),
+                        gradient = SolidColor(EmeraldGreen),
                         modifier = Modifier.weight(1f),
                         onClick = onResume
                     )
                 }
                 GradientButton(
-                    text = "STOP",
+                    text = "Stop",
                     icon = Icons.Default.Stop,
-                    gradient = Brush.linearGradient(listOf(TextDisabled, CardDark)),
+                    gradient = SolidColor(TextDisabled),
                     modifier = Modifier.weight(1f),
                     onClick = onStop
                 )
@@ -420,9 +413,9 @@ fun AudioControls(
         }
         if (!isRecording) {
             GradientButton(
-                text = "SAVE WAV",
+                text = "Save recording",
                 icon = Icons.Default.Save,
-                gradient = Brush.linearGradient(listOf(NeonBlue, NeonPurple)),
+                gradient = SolidColor(NeonBlue),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onSave
             )

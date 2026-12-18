@@ -32,6 +32,10 @@ class DashboardViewModel @Inject constructor(
     private val _notifications = MutableStateFlow<List<AppNotification>>(emptyList())
     val notifications: StateFlow<List<AppNotification>> = _notifications.asStateFlow()
 
+    /** The latest lectures from the server, newest first (shown on Home). */
+    private val _recentSessions = MutableStateFlow<List<Session>>(emptyList())
+    val recentSessions: StateFlow<List<Session>> = _recentSessions.asStateFlow()
+
     /** The logged-in account; admins get the Admin entry on the dashboard. */
     val currentUser: StateFlow<UserInfo?> = repository.currentUserFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -66,6 +70,10 @@ class DashboardViewModel @Inject constructor(
 
         // Notifications come from the server (recording received, report ready, analysis failed...)
         repository.getNotifications().getOrNull()?.let { _notifications.value = it }
+
+        repository.getServerSessions().getOrNull()?.let { list ->
+            _recentSessions.value = list.sortedByDescending { it.date }.take(5)
+        }
 
         _dashboardState.value = _dashboardState.value.copy(
             screenCaptureActive = ScreenCaptureService.isRunning,

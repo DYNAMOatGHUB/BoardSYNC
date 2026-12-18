@@ -121,7 +121,7 @@ fun UploadScreen(
                     UploadActionButton(
                         text = "Start Upload",
                         icon = Icons.Default.CloudUpload,
-                        gradient = Brush.linearGradient(listOf(NeonBlue, NeonPurple)),
+                        gradient = SolidColor(NeonBlue),
                         modifier = Modifier.weight(1f)
                     ) { viewModel.startUpload(it) }
                 }
@@ -131,13 +131,13 @@ fun UploadScreen(
                 UploadActionButton(
                     text = "Retry",
                     icon = Icons.Default.Refresh,
-                    gradient = Brush.linearGradient(listOf(AccentGold, AccentOrange)),
+                    gradient = SolidColor(AccentGold),
                     modifier = Modifier.weight(1f)
                 ) { session?.let { viewModel.retryUpload(it) } }
                 UploadActionButton(
                     text = "Cancel",
                     icon = Icons.Default.Cancel,
-                    gradient = Brush.linearGradient(listOf(AccentRed, Color(0xFF880E4F))),
+                    gradient = SolidColor(AccentRed),
                     modifier = Modifier.weight(1f)
                 ) { viewModel.cancelUpload() }
             }

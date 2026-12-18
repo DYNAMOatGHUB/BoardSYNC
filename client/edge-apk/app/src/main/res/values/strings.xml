@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Edge AI</string>
+    <string name="app_name">BoardSYNC</string>
     <string name="login_title">Sign In to Edge Smartboard AI</string>
     <string name="email_hint">Email Address</string>
     <string name="password_hint">Password</string>

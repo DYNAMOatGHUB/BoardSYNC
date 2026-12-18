@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.edge.smartboard.theme.ThemeManager
@@ -71,11 +72,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Remember the chosen theme between launches (most screens are designed for dark mode)
+        // Remember the chosen theme between launches; a fresh install follows the system setting.
         val prefs = getSharedPreferences("ui_prefs", MODE_PRIVATE)
         val savedMode = runCatching {
-            ThemeMode.valueOf(prefs.getString("theme_mode", null) ?: ThemeMode.DARK.name)
-        }.getOrDefault(ThemeMode.DARK)
+            ThemeMode.valueOf(prefs.getString("theme_mode", null) ?: ThemeMode.AUTO.name)
+        }.getOrDefault(ThemeMode.AUTO)
 
         setContent {
             val themeManager = remember { ThemeManager(savedMode) }
@@ -147,8 +148,9 @@ fun EdgeSmartboardApp(connectionMonitor: ConnectionMonitor) {
             navController    = navController,
             startDestination = startDestination,
             modifier         = Modifier.weight(1f),
-            enterTransition  = { fadeIn(tween(300)) + slideInHorizontally { it / 4 } },
-            exitTransition   = { fadeOut(tween(200)) }
+            // A quick cross-fade between screens; sliding felt busy on a large board.
+            enterTransition  = { fadeIn(tween(180)) },
+            exitTransition   = { fadeOut(tween(120)) }
         ) {
             composable(Screen.Login.route) {
                 LoginScreen(
@@ -258,87 +260,52 @@ fun EdgeBottomNavBar(
     currentRoute: String?,
     onNavigate: (String) -> Unit
 ) {
+    // Plain words a teacher would use; every label is always visible.
     val items = listOf(
-        BottomNavItem("Dashboard", Screen.Dashboard.route,        Icons.Default.Dashboard),
-        BottomNavItem("Capture",   Screen.Capture.route,          Icons.Default.Videocam),
-        BottomNavItem("Teachers",  Screen.TeacherAnalysis.route,  Icons.Default.School),
-        BottomNavItem("Reports",   "reports/all",                 Icons.Default.Assessment),
-        BottomNavItem("Settings",  Screen.Settings.route,         Icons.Default.Settings),
+        BottomNavItem("Home",     Screen.Dashboard.route,       Icons.Outlined.Home,       Icons.Filled.Home),
+        BottomNavItem("Record",   Screen.Capture.route,         Icons.Outlined.Videocam,   Icons.Filled.Videocam),
+        BottomNavItem("Teachers", Screen.TeacherAnalysis.route, Icons.Outlined.People,     Icons.Filled.People),
+        BottomNavItem("Reports",  "reports/all",                Icons.Outlined.Assessment, Icons.Filled.Assessment),
+        BottomNavItem("Settings", Screen.Settings.route,        Icons.Outlined.Settings,   Icons.Filled.Settings),
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))
-            )
-            .navigationBarsPadding()   // keep the bar above the system navigation buttons
-    ) {
-        // Nav bar container
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            tonalElevation = 4.dp,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant
-            )
+    Column {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp, horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                items.forEach { item ->
-                    val selected = currentRoute == item.route ||
-                        (item.route == "reports/all" && currentRoute == Screen.Reports.route)
-                    NavItem(item, selected, onNavigate)
-                }
-            }
-        }
-    }
-}
-
-data class BottomNavItem(val label: String, val route: String, val icon: ImageVector)
-
-@Composable
-fun NavItem(item: BottomNavItem, selected: Boolean, onNavigate: (String) -> Unit) {
-    val animScale by animateFloatAsState(
-        if (selected) 1.1f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "scale"
-    )
-    val primary    = MaterialTheme.colorScheme.primary
-    val unselected = MaterialTheme.colorScheme.onSurfaceVariant
-    val color      = if (selected) primary else unselected
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) primary.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable { onNavigate(item.route) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                item.icon, null,
-                tint = color,
-                modifier = Modifier.size(22.dp)
-            )
-            if (selected) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    item.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = primary,
-                    fontWeight = FontWeight.Bold
+            items.forEach { item ->
+                val selected = currentRoute == item.route ||
+                    (item.route == "reports/all" && currentRoute == Screen.Reports.route)
+                NavigationBarItem(
+                    selected = selected,
+                    onClick  = { if (!selected) onNavigate(item.route) },
+                    icon     = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
+                    label    = {
+                        Text(
+                            item.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor   = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedTextColor   = MaterialTheme.colorScheme.primary,
+                        indicatorColor      = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
             }
         }
     }
 }
+
+data class BottomNavItem(
+    val label: String,
+    val route: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
+)

@@ -182,7 +182,7 @@ fun AdminResourceBar(label: String, value: Float, color: Color) {
                     .fillMaxWidth(animVal)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Brush.horizontalGradient(listOf(color.copy(0.5f), color)))
+                    .background(SolidColor(color))
             )
         }
     }
@@ -218,7 +218,7 @@ fun MonthlyTrendCard(data: List<Float>, months: List<String>) {
                             .width(40.dp)
                             .height((100 * animH).dp)
                             .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                            .background(Brush.verticalGradient(listOf(NeonPurple, NeonBlue)))
+                            .background(SolidColor(NeonBlue))
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(months.getOrElse(i) { "" }, style = MaterialTheme.typography.labelSmall, color = TextSecondary)

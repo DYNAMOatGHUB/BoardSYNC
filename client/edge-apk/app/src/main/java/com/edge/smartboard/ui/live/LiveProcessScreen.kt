@@ -102,7 +102,7 @@ fun FrameHeaderCard(frameIndex: Int) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(NeonBlue.copy(0.05f), NeonPurple.copy(0.05f))))
+                .background(SolidColor(NeonBlue.copy(0.05f)))
                 .padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -117,7 +117,7 @@ fun FrameHeaderCard(frameIndex: Int) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(EmeraldGreen.copy(pulse)))
                 Spacer(Modifier.width(6.dp))
-                Text("LIVE", color = EmeraldGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                Text("Live", color = EmeraldGreen, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

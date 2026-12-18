@@ -107,7 +107,7 @@ private fun TeacherListView(
             if (state.isAdmin) Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(NeonBlue, NeonPurple)))
+                    .background(SolidColor(NeonBlue))
                     .clickable { onAdd() }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
@@ -184,7 +184,7 @@ private fun TeacherCard(teacher: TeacherProfile, onClick: () -> Unit) {
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(levelColor.copy(0.3f), levelColor.copy(0.6f)))),
+                    .background(SolidColor(levelColor.copy(0.3f))),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -284,9 +284,9 @@ private fun TeacherDetailView(
                     .clip(RoundedCornerShape(14.dp))
                     .background(
                         if (!state.isUploading && !state.isAnalyzing)
-                            Brush.linearGradient(listOf(EmeraldGreen, NeonBlue))
+                            SolidColor(EmeraldGreen)
                         else
-                            Brush.linearGradient(listOf(TextDisabled, TextDisabled))
+                            SolidColor(TextDisabled)
                     )
                     .clickable(enabled = !state.isUploading && !state.isAnalyzing) {
                         videoPickerLauncher.launch("video/*")
@@ -415,7 +415,7 @@ private fun LevelProgressCard(teacher: TeacherProfile, levelColor: Color) {
                     Box(
                         modifier = Modifier.fillMaxWidth(animP).fillMaxHeight()
                             .clip(RoundedCornerShape(5.dp))
-                            .background(Brush.horizontalGradient(listOf(levelColor.copy(0.5f), levelColor)))
+                            .background(SolidColor(levelColor))
                     )
                 }
             } else {
@@ -481,7 +481,7 @@ private fun ScoreRow(label: String, score: Float, color: Color) {
         Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CardDarker)) {
             Box(modifier = Modifier.fillMaxWidth(anim).fillMaxHeight()
                 .clip(RoundedCornerShape(4.dp))
-                .background(Brush.horizontalGradient(listOf(color.copy(0.5f), color))))
+                .background(SolidColor(color)))
         }
     }
 }
@@ -649,7 +649,7 @@ private fun AddTeacherDialog(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Brush.linearGradient(listOf(NeonBlue, NeonPurple)))
+                    .background(SolidColor(NeonBlue))
                     .clickable(enabled = name.isNotBlank() && email.contains("@") && password.length >= 6 && subject.isNotBlank()) {
                         onConfirm(name.trim(), email.trim(), password, subject.trim(), department.trim())
                     }
