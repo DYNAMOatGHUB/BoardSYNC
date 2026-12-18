@@ -167,6 +167,18 @@
   table.nt { width:100%; border-collapse:collapse; font-size:13.5px; }
   table.nt td, table.nt th { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); }
   table.nt th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  .cap { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; }
+  @media (max-width:1150px) { .cap { grid-template-columns:repeat(3,1fr); } }
+  .cap .tile { position:relative; }
+  .cap .tile .st { position:absolute; top:8px; right:10px; font-size:12px; font-weight:700; }
+  .st.ok { color:var(--good-ink); } .st.warn { color:#c98a00; } .st.bad { color:var(--bad-ink); }
+  .cap .tile .h { font-size:11px; color:var(--faint); margin-top:2px; }
+  .gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
+  .gallery figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; cursor:zoom-in; }
+  .gallery img { width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; display:block; }
+  .gallery figcaption { font-size:12px; color:var(--muted); padding:6px 10px; }
+  .lightbox { position:fixed; inset:0; background:rgba(0,0,0,.85); display:grid; place-items:center; z-index:60; cursor:zoom-out; }
+  .lightbox img { max-width:94vw; max-height:90vh; }
   #login { max-width:380px; margin:12vh auto; padding:30px; }
   #login input { width:100%; margin:6px 0 14px; }
   #login .err { color:var(--bad-ink); min-height:20px; }
@@ -352,6 +364,9 @@ function quality(ev) {
   if (!ev.transcript.trim()) why.push(["bad", "No speech was transcribed, so nothing the teacher said was analysed."]);
   else if (ev.words < 150) why.push(["warn", `Only ${ev.words} words were transcribed, which is very little for a lecture.`]);
   if (ev.frames <= 1) why.push(["warn", `Only ${ev.frames} board frame was captured, so board content is missing or almost empty.`]);
+  if (ev.capture && ev.capture.foreignLines) why.push(["warn", `${ev.capture.foreignLines} transcript line(s) are in another script, which usually means speech recognition invented them.`]);
+  if (ev.words < 150 && ev.frames <= 1 && !why.some(w => w[0] === "bad"))
+    why.unshift(["bad", "Almost nothing real was captured (very little speech and at most one board frame), so this score does not describe the lecture."]);
   const risk = String((ev.evaluation?.audit || {}).hallucination_risk || "").toLowerCase();
   if (/high/.test(risk)) why.push(["warn", "The audit agent rated the risk of made-up findings as high."]);
   return {level: why.some(w => w[0] === "bad") ? "bad" : why.length ? "warn" : "ok", why};
@@ -454,7 +469,7 @@ function renderDetail(ev) {
       <button id="rep">↻ Re-analyse</button>
     </div>
     <div class="stepper" id="stepper"></div><div class="now" id="now"></div>
-    <div class="tabs"><button data-t="report">Evaluation report</button><button data-t="log">Live log</button><button data-t="inputs">Transcript &amp; board</button></div>
+    <div class="tabs"><button data-t="report">Evaluation report</button><button data-t="inputs">What was captured</button><button data-t="frames">Frames</button><button data-t="log">Live log</button></div>
     <div id="body"></div>`;
   renderStepper(ev);
   $("print").onclick = () => { if (tab !== "report") { tab = "report"; renderDetail(lastEval); } setTimeout(() => window.print(), 300); };
@@ -470,8 +485,50 @@ function renderDetail(ev) {
   const body = $("body");
   if (tab === "log") body.innerHTML = `<div class="row" style="margin-bottom:8px"><label class="muted"><input type="checkbox" id="follow" checked> follow live</label>
       <span class="faint">refreshes every 2 seconds</span></div><pre class="log" id="slog">Loading…</pre>`;
-  else if (tab === "report") { body.innerHTML = renderReport(ev); wireBars(); }
-  else body.innerHTML = renderInputs(ev);
+  else if (tab === "report") { body.innerHTML = captureCard(ev) + renderReport(ev); wireBars(); }
+  else if (tab === "frames") { body.innerHTML = captureCard(ev) + `<div class="gallery" id="gallery"><p class="muted">Loading frames…</p></div>`; loadFrames(s.sessionId); }
+  else body.innerHTML = captureCard(ev) + renderInputs(ev);
+}
+
+/* ---------- what the board actually sent ---------- */
+function captureCard(ev) {
+  const c = ev.capture; if (!c) return "";
+  const rate = (v, ok, warn) => v == null ? "" : v >= ok ? "ok" : v >= warn ? "warn" : "bad";
+  const mark = r => r ? `<span class="st ${r}">${r === "ok" ? "✓" : r === "warn" ? "!" : "✕"}</span>` : "";
+  const t = (v, k, h, r) => `<div class="tile">${mark(r)}<div class="v">${v}</div><div class="k">${k}</div>${h ? `<div class="h">${h}</div>` : ""}</div>`;
+  const fpm = c.framesPerMinute, sp = c.speechPercent;
+  const tips = [];
+  if (c.frames <= 1) tips.push("Only " + c.frames + " frame: the board probably showed the BoardSYNC screen instead of the whiteboard (open the Frames tab to see).");
+  else if (fpm != null && fpm < 1) tips.push("Few frames for the lecture length: the board content hardly changed, or the whiteboard was not on screen.");
+  if (!c.hasAudio) tips.push("No audio was recorded (microphone permission refused?).");
+  else if (sp != null && sp < 25) tips.push(`Speech was recognised in only ${sp}% of the recording: the microphone is probably too far from the teacher.`);
+  if (c.foreignLines) tips.push(`${c.foreignLines} transcript line(s) are in another script: usually invented by speech recognition from noise. Re-analyse to use the new single-language transcription.`);
+  return `<div class="card" style="margin-bottom:16px"><h3>📡 What the board sent</h3>
+    <div class="cap">
+      ${t(c.frames, "Board frames", fpm != null ? fpm + " per minute" : "", rate(c.frames, 5, 2))}
+      ${t(fmtDur(c.durationSeconds) || "–", "Recording length", "", "")}
+      ${t(c.speechSeconds != null ? fmtDur(c.speechSeconds) || "0 s" : "–", "Speech recognised", sp != null ? sp + "% of the recording" : "", rate(sp, 40, 20))}
+      ${t(c.words, "Words transcribed", c.utterances + " lines", rate(c.words, 300, 80))}
+      ${t(esc(c.language || "–"), "Language", c.droppedLines ? c.droppedLines + " noise lines removed" : "", "")}
+      ${t(c.foreignLines, "Lines in another script", "should be 0", c.foreignLines ? "bad" : "ok")}
+    </div>
+    ${tips.length ? `<ul style="margin:12px 0 0;padding-left:18px;font-size:13px">${tips.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+}
+
+async function loadFrames(id) {
+  const g = $("gallery"); if (!g) return;
+  const j = await api(`/session/${encodeURIComponent(id)}/frames`).catch(() => ({frames: []}));
+  if (!j.frames.length) { g.innerHTML = `<div class="empty">The board sent no frames for this lecture.</div>`; return; }
+  g.innerHTML = j.frames.map((n, i) => `<figure data-n="${esc(n)}"><img alt="frame ${i + 1}"><figcaption>Frame ${i + 1} of ${j.frames.length} · ${esc(n)}</figcaption></figure>`).join("");
+  for (const fig of g.querySelectorAll("figure")) {
+    if (current !== id) return;
+    const r = await fetch(`/session/${encodeURIComponent(id)}/frames/${encodeURIComponent(fig.dataset.n)}`, {headers: {Authorization: "Bearer " + token}}).catch(() => null);
+    if (!r || !r.ok) continue;
+    const url = URL.createObjectURL(await r.blob());
+    fig.querySelector("img").src = url;
+    fig.onclick = () => { const lb = document.createElement("div"); lb.className = "lightbox"; lb.innerHTML = `<img src="${url}">`;
+      lb.onclick = () => lb.remove(); document.body.appendChild(lb); };
+  }
 }
 
 /* ---------- the visual report ---------- */

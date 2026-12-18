@@ -944,7 +944,31 @@ def session_evaluation(session_id: str, user=Depends(get_current_user)):
     except OSError:
         board = ""
     frames_dir = os.path.join(sdir, "frames")
+    n_frames = len(_frame_files(session_id))
+    utts = tr.get("utterances") or []
+    duration = float(s.get("durationSeconds") or tr.get("audio_seconds") or 0)
+    speech = tr.get("speech_seconds")
+    if speech is None:
+        speech = round(sum(max(0.0, float(u.get("end", 0)) - float(u.get("start", 0))) for u in utts), 1)
+
+    def _foreign(text: str) -> bool:      # mostly non-Latin letters: invented lines in another script
+        letters = [c for c in text if c.isalpha()]
+        return bool(letters) and sum(1 for c in letters if ord(c) > 0x24F) / len(letters) > 0.3
+    capture = {
+        "frames": n_frames,
+        "durationSeconds": duration,
+        "framesPerMinute": round(n_frames / (duration / 60), 1) if duration else None,
+        "speechSeconds": speech,
+        "speechPercent": round(100 * speech / duration, 1) if duration else None,
+        "words": len((tr.get("full_text") or "").split()),
+        "utterances": len(utts),
+        "language": tr.get("language"),
+        "droppedLines": tr.get("dropped_lines"),
+        "foreignLines": sum(1 for u in utts if _foreign(u.get("text", ""))),
+        "hasAudio": bool(s.get("hasAudio")),
+    }
     return {
+        "capture": capture,
         "session": s,
         "progress": _read_json(os.path.join(sdir, "status.json")) or {},
         "summary": _build_report(session_id),
@@ -955,6 +979,33 @@ def session_evaluation(session_id: str, user=Depends(get_current_user)):
         "board": board[:20000],
         "frames": len(os.listdir(frames_dir)) if os.path.isdir(frames_dir) else 0,
     }
+
+
+def _frame_files(session_id: str) -> list:
+    d = os.path.join(_session_dir(session_id), "frames")
+    try:
+        return sorted(n for n in os.listdir(d) if n.lower().endswith((".jpg", ".jpeg", ".png")))
+    except OSError:
+        return []
+
+
+@app.get("/session/{session_id}/frames")
+def session_frames(session_id: str, user=Depends(get_current_user)):
+    """Names of the board frames the device sent for this lecture, in order."""
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"frames": _frame_files(session_id)}
+
+
+@app.get("/session/{session_id}/frames/{name}")
+def session_frame(session_id: str, name: str, user=Depends(get_current_user)):
+    s = _find_session(session_id)
+    if s is None or s not in _visible(user):
+        raise HTTPException(status_code=404, detail="Session not found")
+    if name not in _frame_files(session_id):          # also blocks ../ tricks
+        raise HTTPException(status_code=404, detail="No such frame")
+    return FileResponse(os.path.join(_session_dir(session_id), "frames", name))
 
 
 @app.get("/admin/logs")

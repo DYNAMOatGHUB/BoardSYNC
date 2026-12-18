@@ -45,6 +45,15 @@ fun CaptureScreen(
             result.data?.let { data ->
                 viewModel.onProjectionGranted(result.resultCode, data)
                 viewModel.startRecording()
+                // Step aside so the board shows the whiteboard, not this screen: otherwise the
+                // recording is 7 minutes of BoardSYNC's own capture page. Stop from the notification
+                // or by reopening the app.
+                android.widget.Toast.makeText(
+                    context,
+                    "Recording started. Use your whiteboard; stop from the notification or reopen BoardSYNC.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                (context as? Activity)?.moveTaskToBack(true)
             }
         }
     }

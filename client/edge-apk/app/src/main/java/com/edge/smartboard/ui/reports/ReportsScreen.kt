@@ -65,6 +65,10 @@ private fun trustOf(ev: SessionEvaluation?): Trust {
     if (ev.evaluation?.audit?.hallucinationRisk.orEmpty().contains("high", ignoreCase = true)) {
         why += "The audit agent rated the risk of made-up findings as high."; level = maxOf(level, 1)
     }
+    if (level < 2 && ev.words < 150 && ev.frames <= 1) {
+        why.add(0, "Almost nothing real was captured, so this score does not describe the lecture.")
+        level = 2
+    }
     return Trust(level, why)
 }
 

@@ -99,6 +99,19 @@ def _to_markdown(title: str, utterances: list) -> str:
     return "\n".join(lines)
 
 
+def _duration(path: str):
+    try:
+        import soundfile as sf
+        return round(sf.info(path).duration, 1)
+    except Exception:
+        try:
+            import wave
+            with wave.open(path) as w:
+                return round(w.getnframes() / float(w.getframerate()), 1)
+        except Exception:
+            return None
+
+
 def run_audio_pipeline(audio_path: str, out_dir: str) -> dict:
     """
     Normalise -> VAD -> Whisper on one audio file. Writes transcript.json and transcript.md
@@ -110,13 +123,14 @@ def run_audio_pipeline(audio_path: str, out_dir: str) -> dict:
     # 1. Normalise to 16 kHz mono at -20 dBFS. VAD timestamps assume 16 kHz, so this step is required.
     normalized = audio_processor.normalize_audio(audio_path)
 
-    # 2. Voice activity detection
-    speech_segments = _vad.detect_voice_activity(normalized)
-
-    # 3. Whisper on each speech segment. A single speaker label is used: classroom recordings
-    #    are dominated by the teacher and PyAnnote diarisation needs a HuggingFace token.
-    segments = [{"start": s["start"], "end": s["end"], "speaker": "SPEAKER_00"} for s in speech_segments]
-    utterances = _asr.transcribe_audio_segments(normalized, segments)
+    # 2. Whisper over the whole lecture in one pass, language fixed (WHISPER_LANGUAGE, default "en"),
+    #    with its built-in voice detection. Transcribing each short VAD piece separately made Whisper
+    #    guess a new language per piece and invent lines. A single speaker label is used: classroom
+    #    recordings are dominated by the teacher and PyAnnote diarisation needs a HuggingFace token.
+    asr = _asr.transcribe_full(normalized)
+    utterances = asr["utterances"]
+    if not utterances:
+        logger.warning("[Audio Pipeline] No speech recognised in this recording.")
 
     full_text = " ".join(u["text"] for u in utterances if u.get("text")).strip()
     markdown = _to_markdown(os.path.basename(audio_path), utterances)
@@ -124,7 +138,10 @@ def run_audio_pipeline(audio_path: str, out_dir: str) -> dict:
     json_path = os.path.join(out_dir, "transcript.json")
     md_path = os.path.join(out_dir, "transcript.md")
     with open(json_path, "w", encoding="utf-8") as f:
-        json.dump({"utterances": utterances, "full_text": full_text}, f, indent=2)
+        json.dump({"utterances": utterances, "full_text": full_text,
+                   "language": asr.get("language"), "language_probability": asr.get("language_probability"),
+                   "speech_seconds": asr.get("speech_seconds"), "dropped_lines": asr.get("dropped"),
+                   "audio_seconds": _duration(normalized)}, f, indent=2)
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(markdown)
 

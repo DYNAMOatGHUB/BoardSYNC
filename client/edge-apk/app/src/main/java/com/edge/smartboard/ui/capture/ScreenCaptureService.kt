@@ -58,6 +58,10 @@ class ScreenCaptureService : Service() {
         /** Upload recordings only on Wi-Fi / unmetered networks. */
         const val PREF_WIFI_ONLY = "upload_wifi_only"
         private const val TAG = "ScreenCapSvc"
+        /** Save a frame at least this often, even when the screen did not change. */
+        private const val KEYFRAME_MS = 10_000L
+        /** Save a frame when at least this share of the screen changed (0.4 %). */
+        private const val CHANGE_FRACTION = 0.004
 
         @Volatile var savedFilePath: String? = null
         @Volatile var durationSeconds: Long  = 0L
@@ -82,6 +86,9 @@ class ScreenCaptureService : Service() {
     private var startTimeMs = 0L
     private var frameCount = 0
     private var lastMat: Mat? = null
+    /** Latest screen image (kept because the display only sends a new image when something changes). */
+    private var currentMat: Mat? = null
+    private var lastSavedMs = 0L
     private var audioJob: Job? = null
     private var metadataJson: String = "{}"
     private var frameJob: Job? = null
@@ -220,70 +227,73 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    /**
+     * Called every tick (1-5 per second). Saves a frame when the screen changed noticeably since the
+     * last saved frame, and in any case every KEYFRAME_MS, so even a static board leaves a timeline.
+     * The virtual display only delivers a new image when the screen changes, so the latest image is
+     * kept in [currentMat] and reused for keyframes.
+     */
     private fun captureFrame(dir: File) {
-        val image = imageReader?.acquireLatestImage() ?: return
+        val image = imageReader?.acquireLatestImage()
+        if (image != null) {
+            try {
+                val plane = image.planes[0]
+                val rowPadding = plane.rowStride - plane.pixelStride * image.width
+                val bmp = Bitmap.createBitmap(image.width + rowPadding / plane.pixelStride, image.height, Bitmap.Config.ARGB_8888)
+                bmp.copyPixelsFromBuffer(plane.buffer)
+                val cropped = Bitmap.createBitmap(bmp, 0, 0, image.width, image.height)
+                bmp.recycle()
+                val mat = Mat()
+                Utils.bitmapToMat(cropped, mat)          // RGBA
+                cropped.recycle()
+                currentMat?.release()
+                currentMat = mat
+            } catch (e: Exception) {
+                Log.w(TAG, "Frame read error: ${e.message}")
+            } finally {
+                image.close()
+            }
+        }
+        val cur = currentMat ?: return
         try {
-            val planes = image.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
-            val rowPadding = rowStride - pixelStride * image.width
+            val now = System.currentTimeMillis()
+            val last = lastMat
+            val changed = last == null || changedFraction(last, cur) >= CHANGE_FRACTION
+            val keyframe = now - lastSavedMs >= KEYFRAME_MS
+            if (!changed && !keyframe) return
 
-            val bmp = Bitmap.createBitmap(image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
-            bmp.copyPixelsFromBuffer(buffer)
-            val cropped = Bitmap.createBitmap(bmp, 0, 0, image.width, image.height)
-            bmp.recycle()
-
-            val mat = Mat()
-            Utils.bitmapToMat(cropped, mat)
-            Imgproc.cvtColor(mat, mat, Imgproc.COLOR_RGBA2RGB)
-            cropped.recycle()
-            
-            var shouldSave = true
-            if (lastMat != null) {
-                val ssim = getSSIM(lastMat!!, mat)
-                if (ssim >= 0.98) shouldSave = false
-            }
-
-            if (shouldSave) {
-                val file = File(dir, "frame_%05d.jpg".format(frameCount++))
-                Imgproc.cvtColor(mat, mat, Imgproc.COLOR_RGB2BGR) // OpenCV uses BGR for imwrite, but we just use Bitmap to compress
-                
-                val saveBmp = Bitmap.createBitmap(mat.cols(), mat.rows(), Bitmap.Config.ARGB_8888)
-                Imgproc.cvtColor(mat, mat, Imgproc.COLOR_BGR2RGBA)
-                Utils.matToBitmap(mat, saveBmp)
-                FileOutputStream(file).use { saveBmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                saveBmp.recycle()
-                
-                lastMat?.release()
-                lastMat = mat.clone()
-            }
-            mat.release()
+            val file = File(dir, "frame_%05d.jpg".format(frameCount++))
+            val saveBmp = Bitmap.createBitmap(cur.cols(), cur.rows(), Bitmap.Config.ARGB_8888)
+            Utils.matToBitmap(cur, saveBmp)
+            FileOutputStream(file).use { saveBmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            saveBmp.recycle()
+            lastMat?.release()
+            lastMat = cur.clone()
+            lastSavedMs = now
         } catch (e: Exception) {
-            Log.w(TAG, "Frame error: ${e.message}")
-        } finally {
-            image.close()
+            Log.w(TAG, "Frame save error: ${e.message}")
         }
     }
-    
-    // Very simplified MSE for performance (SSIM is extremely heavy in pure Java on Android)
-    // If strict SSIM is needed, we map MSE proxy to SSIM threshold. 
-    // MSE < threshold -> high similarity.
-    private fun getSSIM(i1: Mat, i2: Mat): Double {
-        val diff = Mat()
-        Core.absdiff(i1, i2, diff)
-        diff.convertTo(diff, CvType.CV_32F)
-        val sq = diff.mul(diff)
-        val s = Core.sumElems(sq)
-        val mse = (s.`val`[0] + s.`val`[1] + s.`val`[2]) / (i1.total() * 3.0)
-        diff.release()
-        sq.release()
-        
-        // Map MSE to an approximate SSIM score (0.0 to 1.0)
-        // If images are identical, MSE is 0 -> SSIM 1.0
-        val maxMSE = 255.0 * 255.0
-        val psnr = if (mse == 0.0) 100.0 else 10.0 * Math.log10(maxMSE / mse)
-        return if (psnr > 30.0) 0.99 else if (psnr > 20.0) 0.95 else 0.80
+
+    /**
+     * Share of pixels that changed visibly between two frames (0.0-1.0), measured on a small
+     * greyscale copy so it is cheap. A few handwritten words on a 1080p board is about 0.3-1 %;
+     * a ticking clock is well below 0.1 %.
+     */
+    private fun changedFraction(a: Mat, b: Mat): Double {
+        val small = Size(320.0, 180.0)
+        val ga = Mat(); val gb = Mat(); val diff = Mat()
+        try {
+            Imgproc.cvtColor(a, ga, Imgproc.COLOR_RGBA2GRAY)
+            Imgproc.cvtColor(b, gb, Imgproc.COLOR_RGBA2GRAY)
+            Imgproc.resize(ga, ga, small, 0.0, 0.0, Imgproc.INTER_AREA)
+            Imgproc.resize(gb, gb, small, 0.0, 0.0, Imgproc.INTER_AREA)
+            Core.absdiff(ga, gb, diff)
+            Imgproc.threshold(diff, diff, 25.0, 255.0, Imgproc.THRESH_BINARY)
+            return Core.countNonZero(diff).toDouble() / diff.total().toDouble()
+        } finally {
+            ga.release(); gb.release(); diff.release()
+        }
     }
 
     private fun startNotificationUpdates() {
@@ -307,6 +317,10 @@ class ScreenCaptureService : Service() {
                 // Let the frame and audio loops finish first, so nothing is still using the
                 // image reader, the last frame or the audio file when they are released.
                 frameJob?.cancelAndJoin()
+                // Keep the board as it looked at the end, unless a frame was saved moments ago.
+                if (System.currentTimeMillis() - lastSavedMs > 5_000L) {
+                    outputDir?.let { lastSavedMs = 0L; captureFrame(it) }
+                }
                 withTimeoutOrNull(5_000L) { audioJob?.join() }
 
                 try { audioRecord?.stop() } catch (e: Exception) { Log.w(TAG, "audio stop: ${e.message}") }
@@ -317,6 +331,8 @@ class ScreenCaptureService : Service() {
                 imageReader?.close()
                 lastMat?.release()
                 lastMat = null
+                currentMat?.release()
+                currentMat = null
 
                 // PCM -> WAV (only when the microphone actually recorded something)
                 audioFile?.let { pcm ->

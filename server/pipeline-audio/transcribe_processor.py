@@ -85,3 +85,65 @@ def transcribe_audio_segments(audio_path: str, diarized_segments: list) -> list:
     if diarized_segments and not final_transcript:
         raise RuntimeError("Speech was detected but no segment could be transcribed; see the warnings above.")
     return final_transcript
+
+# ─────────────────────────────────────────────────────────────
+# Whole-lecture transcription (used by main.py since 2026-12-18)
+# ─────────────────────────────────────────────────────────────
+# Transcribing each short VAD piece on its own made Whisper guess the language per piece: a quiet
+# classroom recording came out as Turkish, Chinese, Indonesian, Spanish and Korean "subtitle"
+# lines. One pass over the whole file, with the language fixed, keeps context and stops that.
+import os
+import re
+
+# "en" by default. Set WHISPER_LANGUAGE=auto to let Whisper detect it once for the whole lecture,
+# or e.g. "hi" / "ta" for lectures taught in that language.
+LECTURE_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "en").strip().lower()
+
+# Lines Whisper is known to invent on silence or noise (from subtitle files in its training data).
+_HALLUCINATIONS = re.compile(
+    r"(thank(s| you) for watching|please subscribe|subtitles? by|caption(s|ed) by|amara\.org|"
+    r"한글자막|字幕|terima kasih|продолжение следует|sous-titr)", re.IGNORECASE)
+
+
+def transcribe_full(audio_path: str, speaker: str = "SPEAKER_00") -> dict:
+    """
+    Transcribes the whole file in one pass. Returns
+        {"utterances": [...], "language": "en", "language_probability": 1.0,
+         "speech_seconds": 123.4, "dropped": 3}
+    Utterances have start, end, speaker, text (same shape as before).
+    """
+    language = None if LECTURE_LANGUAGE in ("", "auto") else LECTURE_LANGUAGE
+    print(f"[Whisper] Transcribing the whole lecture in one pass (language={language or 'auto-detect'})")
+    segments, info = _transcribe(
+        audio_path,
+        language=language,
+        task="transcribe",
+        beam_size=5,
+        vad_filter=True,                              # skip silence (Silero, inside faster-whisper)
+        vad_parameters={"threshold": 0.35, "min_silence_duration_ms": 700, "speech_pad_ms": 300},
+        condition_on_previous_text=False,             # one bad line must not poison the next ones
+        no_speech_threshold=0.6,
+        compression_ratio_threshold=2.4,              # drops "the the the the..." loops
+    )
+
+    utterances, dropped = [], 0
+    for s in segments:
+        text = (s.text or "").strip()
+        if not text:
+            continue
+        noise = getattr(s, "no_speech_prob", 0.0) > 0.6 and getattr(s, "avg_logprob", 0.0) < -1.0
+        if noise or _HALLUCINATIONS.search(text):
+            dropped += 1
+            continue
+        utterances.append({"start": round(s.start, 2), "end": round(s.end, 2), "speaker": speaker, "text": text})
+
+    speech = round(sum(u["end"] - u["start"] for u in utterances), 1)
+    print(f"[Whisper] {len(utterances)} utterances, {speech}s of speech, {dropped} noise/invented lines dropped "
+          f"(language {getattr(info, 'language', '?')}, p={getattr(info, 'language_probability', 0):.2f})")
+    return {
+        "utterances": utterances,
+        "language": getattr(info, "language", language),
+        "language_probability": round(float(getattr(info, "language_probability", 0.0) or 0.0), 2),
+        "speech_seconds": speech,
+        "dropped": dropped,
+    }
