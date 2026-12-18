@@ -7,7 +7,9 @@ import com.google.gson.annotations.SerializedName
 // ─── Auth ────────────────────────────────────────────────
 data class LoginRequest(
     val email: String,
-    val password: String
+    val password: String,
+    /** Tells the server this is the board app: only staff accounts may sign in here (admins and HODs use the website). */
+    val client: String = "app"
 )
 
 data class LoginResponse(
@@ -24,7 +26,9 @@ data class UserInfo(
     val role: String,
     val avatar: String? = null,
     val department: String? = null,
-    val subject: String? = null
+    val subject: String? = null,
+    /** True while the account still has the password an admin gave it. */
+    val mustChangePassword: Boolean = false
 )
 
 val UserInfo.isAdmin: Boolean get() = role == "admin"
@@ -47,6 +51,26 @@ data class ChangePasswordRequest(
 data class SimpleResponse(
     val success: Boolean = false,
     val message: String? = null
+)
+
+// ─── Lists the admin manages (GET /api/v1/catalog) ───────
+data class CatalogTopic(val id: String = "", val name: String = "")
+
+data class CatalogSubject(
+    val id: String = "",
+    val name: String = "",
+    val code: String? = null,
+    val department: String? = null,
+    val year: Int = 0,
+    val yearLabel: String? = null,
+    val topics: List<CatalogTopic> = emptyList(),
+    /** True when the admin stored reference material (book, slides...) the lecture will be compared with. */
+    val hasReference: Boolean = false
+)
+
+data class AppCatalog(
+    val subjects: List<CatalogSubject> = emptyList(),
+    val classrooms: List<String> = emptyList()
 )
 
 /** What the teacher enters before a recording; sent with the upload so the report is filed correctly. */

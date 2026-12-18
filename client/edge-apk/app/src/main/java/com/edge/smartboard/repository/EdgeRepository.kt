@@ -42,9 +42,13 @@ class EdgeRepository @Inject constructor(
                 saveUser(body.user)
                 Result.success(body)
             } else if (response.code() == 401) {
-                Result.failure(Exception("Invalid Credentials"))
+                Result.failure(Exception("Invalid email or password"))
             } else {
-                Result.failure(Exception("Network Error: ${response.code()}"))
+                // The server explains itself ("The app is for staff...", "Too many wrong passwords...").
+                val detail = runCatching {
+                    gson.fromJson(response.errorBody()?.string(), ApiError::class.java)?.detail
+                }.getOrNull()
+                Result.failure(Exception(detail ?: "Network Error: ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Network Error: Unable to connect"))
@@ -221,6 +225,9 @@ class EdgeRepository @Inject constructor(
 
     suspend fun markNotificationsRead(): Result<SimpleResponse> =
         call("Marking notifications read") { api.markNotificationsRead(it) }
+
+    /** The subjects (with topics), and classes this teacher may pick before recording. */
+    suspend fun getCatalog(): Result<AppCatalog> = call("Loading subjects") { api.getCatalog(it) }
 
     // ── Accounts ──────────────────────────────────────────
     suspend fun refreshCurrentUser(): Result<UserInfo> =

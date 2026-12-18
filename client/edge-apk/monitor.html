@@ -200,7 +200,44 @@
   #login .err { color:var(--bad-ink); min-height:20px; }
   .placeholder { display:grid; place-items:center; height:60vh; color:var(--muted); text-align:center; }
 
+
+  /* ---------- staff & data pages ---------- */
+  #app { display:flex; flex-direction:column; height:100vh; }
+  #app > main { flex:1; min-height:0; height:auto !important; }
+  .shead { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+  .shead h2 { margin:0; font:600 24px/1.2 var(--serif); }
+  .bigav { width:56px; height:56px; flex:none; border-radius:50%; background:var(--brand); color:var(--gold); display:grid; place-items:center; font:700 20px/1 var(--serif); border:2px solid var(--gold); }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; margin-left:auto; }
+  button.danger { color:var(--bad-ink); border-color:color-mix(in srgb,var(--bad) 50%,transparent); }
+  .form { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; } .form label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+  .form input, .form select { width:100%; } .form .full { grid-column:1/-1; }
+  .note { font-size:12.5px; color:var(--muted); } .note code { background:var(--panel2); padding:1px 6px; border-radius:5px; font:12px var(--mono); }
+  table.nt tr.click { cursor:pointer; } table.nt tr.click:hover td { background:var(--panel2); }
+  .trend { width:100%; height:auto; display:block; }
+  .banner { background:color-mix(in srgb,var(--gold) 24%,var(--panel)); border-bottom:1px solid var(--gold); padding:8px 20px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .banner input { width:190px; padding:5px 9px; }
+  .tag { font-size:11px; padding:1px 8px; border-radius:20px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+  .tag.warn { color:var(--gold-ink); border-color:var(--gold); } .tag.off { color:var(--bad-ink); border-color:color-mix(in srgb,var(--bad) 50%,transparent); }
+  .sbar { height:8px; background:var(--track); border-radius:4px; overflow:hidden; } .sbar i { display:block; height:100%; background:var(--accent); border-radius:4px; }
+  .vers { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:14px; font-size:13px; color:var(--muted); }
+  .adm { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; font-size:13px; color:var(--muted); }
+  .adm select { padding:4px 8px; max-width:220px; }
+  .secret { font:600 18px var(--mono); letter-spacing:.5px; background:var(--panel2); border:1px dashed var(--gold); border-radius:8px; padding:8px 12px; display:inline-block; user-select:all; }
+  .logt td { font-size:12.5px; vertical-align:top; } .logt .faint { white-space:nowrap; }
+  .stg { display:grid; grid-template-columns:150px 1fr 70px; gap:10px; align-items:center; font-size:13px; margin-bottom:8px; }
+
+  details.hrow { border-top:1px solid var(--line); padding:8px 0; font-size:13.5px; } details.hrow summary { cursor:pointer; display:flex; gap:8px; align-items:center; }
+  details.hrow .dot { width:9px; height:9px; border-radius:50%; background:var(--faint); flex:none; } details.hrow.warn .dot { background:var(--gold); } details.hrow.bad .dot { background:var(--bad); }
+  details.hrow ul { margin:8px 0 0 26px; padding:0; color:var(--muted); font-size:12.5px; } details.hrow li { margin:2px 0; }
+  .glab { font:600 11px var(--sans,inherit); letter-spacing:.06em; text-transform:uppercase; color:var(--gold-ink); padding:12px 16px 4px; }
+  .chip.rm { display:inline-flex; align-items:center; gap:6px; } .chip .x { border:0; background:none; padding:0 2px; color:var(--faint); cursor:pointer; font-size:12px; } .chip .x:hover { color:var(--bad-ink); }
+  .yrrow { display:flex; gap:12px; align-items:flex-start; margin:6px 0; } .yrrow .yl { flex:none; width:64px; font-size:12px; color:var(--muted); padding-top:4px; }
+  .chks { display:flex; flex-wrap:wrap; gap:6px 14px; } .chk { display:inline-flex; gap:6px; align-items:center; font-size:13px; cursor:pointer; }
+  .yrcard h3 { margin:0 0 10px; font:600 15px var(--serif); }
+  #sfilters { margin-top:8px; }
+  textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); }
   @media print {
+    #app { display:block; height:auto; }
     header.top, aside, .tabs, .stepper, .now, #rep, #print, .nav { display:none !important; }
     main.split { display:block; height:auto; } .view { overflow:visible; padding:0; }
     body { background:#fff; }
@@ -224,7 +261,7 @@
 <div id="app" class="hidden">
   <header class="top">
     <div class="brand"><div class="logo">S</div><div>SRI SHAKTHI<small>BoardSYNC monitor</small></div></div>
-    <nav class="nav row"><button id="tSess" class="on">Lectures</button><button id="tNodes">Connections</button><button id="tSvc">Server logs</button></nav>
+    <nav class="nav row"><button id="tSess" class="on">Lectures</button><button id="tDept" class="hidden">Department</button><button id="tStaff" class="hidden">Staff</button><button id="tCat" class="hidden">Catalogue</button><button id="tNodes" class="hidden">Connections</button><button id="tData" class="hidden">Data</button><button id="tSvc" class="hidden">Server logs</button></nav>
     <div class="nodes" id="nodes"></div>
     <div class="who"><button class="ghost" id="theme" title="Switch light / dark">☀ Light</button>
       <div class="avatar" id="av"></div><div style="white-space:nowrap"><div id="whoN" style="font-weight:600;line-height:1.1"></div><div id="whoR" class="faint" style="font-size:11px"></div></div>
@@ -232,16 +269,47 @@
   </header>
   <div class="offline hidden" id="offline">⚠ Can't reach the BoardSYNC server. <span>Is it running? Retrying automatically every few seconds…</span></div>
 
+  <div class="banner hidden" id="mustchange"></div>
+
   <main class="split" id="pSess">
     <aside>
       <div class="stats" id="stats"></div>
       <div class="filters">
         <input id="q" placeholder="Search teacher, subject, topic…">
         <div class="chips" id="fchips"></div>
+        <button id="myExport" class="hidden">⬇ Export my reports</button>
       </div>
       <div id="list"></div>
     </aside>
     <section class="view" id="detail"><div class="placeholder"><div><div style="font:600 28px/1.3 var(--serif);color:var(--text);margin-bottom:6px">Every lecture, <span class="hl">reviewed.</span></div>Pick a lecture on the left to see its report.</div></div></section>
+  </main>
+
+  <main class="split hidden" id="pStaff">
+    <aside>
+      <div class="stats" id="sstats"></div>
+      <div class="filters"><input id="sq" placeholder="Search logins…"><button class="primary" id="sadd">＋ Add login</button>
+        <div id="sfilters"><div class="chips" id="sroles"></div><select id="sdept" style="margin-top:8px;width:100%"></select></div></div>
+      <div id="slist"></div>
+    </aside>
+    <section class="view" id="sdetail"><div class="placeholder">Pick a staff member on the left.</div></section>
+  </main>
+
+  <main class="split hidden" id="pCat">
+    <aside>
+      <div class="stats" id="cstats"></div>
+      <div class="filters"><input id="cq" placeholder="Search subjects…"><button class="primary" id="cadd">＋ Add subject</button>
+        <select id="cdeptf" style="margin-top:8px;width:100%"></select></div>
+      <div id="clist"></div>
+    </aside>
+    <section class="view" id="cdetail"><div class="placeholder">Loading…</div></section>
+  </main>
+
+  <main id="pDept" class="hidden">
+    <section class="view" style="height:100%"><div id="deptBody"><div class="placeholder">Loading…</div></div></section>
+  </main>
+
+  <main id="pData" class="hidden">
+    <section class="view" style="height:100%"><div id="dataBody"><div class="placeholder">Loading…</div></div></section>
   </main>
 
   <main id="pNodes" class="hidden" style="height:calc(100vh - 58px)">
@@ -289,7 +357,7 @@ async function api(path, opts = {}) {
 $("go").onclick = async () => {
   $("lerr").textContent = "";
   const r = await fetch("/api/v1/auth/login", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({email: $("em").value, password: $("pw").value})});
+    body: JSON.stringify({email: $("em").value, password: $("pw").value, client: "web"})});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { $("lerr").textContent = j.detail || "Sign-in failed"; return; }
   token = j.access_token; localStorage.setItem("bs_token", token); start();
@@ -299,12 +367,20 @@ function signOut() { localStorage.removeItem("bs_token"); token = null; timers.f
   $("app").classList.add("hidden"); $("login").classList.remove("hidden"); }
 $("out").onclick = () => { fetch("/api/v1/auth/logout", {method:"POST", headers:{Authorization:"Bearer " + token}}); signOut(); };
 $("tSess").onclick = () => showTab("Sess");
+$("tStaff").onclick = () => showTab("Staff");
+$("tDept").onclick = () => showTab("Dept");
+$("tCat").onclick = () => showTab("Cat");
+$("tData").onclick = () => showTab("Data");
 $("tSvc").onclick = () => showTab("Svc");
 $("tNodes").onclick = () => showTab("Nodes");
 function showTab(t) {
-  ["Sess", "Svc", "Nodes"].forEach(x => { $("t" + x).classList.toggle("on", x === t); $("p" + x).classList.toggle("hidden", x !== t); });
+  ["Sess", "Dept", "Staff", "Cat", "Data", "Svc", "Nodes"].forEach(x => { $("t" + x).classList.toggle("on", x === t); $("p" + x).classList.toggle("hidden", x !== t); });
   if (t === "Svc") loadServices();
   if (t === "Nodes") loadNodes();
+  if (t === "Staff") loadStaff();
+  if (t === "Cat") loadCat();
+  if (t === "Dept") loadDept();
+  if (t === "Data") loadData();
 }
 async function loadNodes() {
   const n = await api("/api/v1/nodes").catch(() => null);
@@ -327,14 +403,22 @@ async function loadNodes() {
 async function start() {
   try { me = await api("/api/v1/auth/me"); } catch { $("login").classList.remove("hidden"); return; }
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
-  $("whoN").textContent = me.name; $("whoR").textContent = me.role === "admin" ? "Administrator" : "Teacher";
+  if (me.role === "teacher") { token = null; localStorage.removeItem("bs_token"); $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+    $("lerr").textContent = "Staff sign in with the BoardSYNC app. This website is for heads of department and administrators."; return; }
+  $("whoN").textContent = me.name; $("whoR").textContent = me.role === "admin" ? "Administrator" : "Head of " + (me.department || "department");
   $("av").textContent = (me.name || "?").trim().split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
-  $("tSvc").classList.toggle("hidden", me.role !== "admin");
+  ["tCat", "tNodes", "tData", "tSvc"].forEach(id => $(id).classList.toggle("hidden", me.role !== "admin"));
+  ["tDept"].forEach(id => $(id).classList.toggle("hidden", me.role !== "hod"));
+  $("tStaff").classList.remove("hidden"); $("tStaff").textContent = me.role === "admin" ? "Logins" : "Staff";
+  $("nodes").classList.toggle("hidden", me.role !== "admin");
+  showPwBanner();
   await loadList();
   timers.push(setInterval(loadList, 5000));
   timers.push(setInterval(() => refreshDetail(false), 2000));
   timers.push(setInterval(refreshService, 2000));
-  loadNodes(); timers.push(setInterval(loadNodes, 5000));
+  timers.push(setInterval(() => { if (!$("pStaff").classList.contains("hidden")) refreshStaffList(); }, 10000));
+  if (me.role === "admin") { loadNodes(); timers.push(setInterval(loadNodes, 5000)); }
+  if (me.role === "hod") showTab("Dept");
 }
 
 /* ---------- score helpers ---------- */
@@ -421,13 +505,13 @@ function fmtDur(sec) { sec = Math.round(sec || 0); if (!sec) return ""; const m 
 function renderList() {
   const q = $("q").value.trim().toLowerCase();
   const list = sessions.filter(s => (filter === "ALL" || s.status === filter) &&
-    (!q || [s.teacherName, s.subject, s.topic, s.sessionId, s.classRoom].join(" ").toLowerCase().includes(q)));
+    (!q || [s.teacherName, s.ownerName, s.subject, s.topic, s.sessionId, s.classRoom].join(" ").toLowerCase().includes(q)));
   $("list").innerHTML = list.map(s => `
     <div class="sess ${s.sessionId === current ? "on" : ""}" data-id="${esc(s.sessionId)}">
       <div class="mini">${ring(s.status === "COMPLETED" ? s.score : null, 44, 5)}</div>
       <div class="body">
         <div class="row" style="gap:6px;flex-wrap:nowrap"><span class="t grow">${esc(s.subject || "Lecture")}</span>${statusPill(s.status)}</div>
-        <div class="m">${esc(s.teacherName || "")}${s.topic ? " · " + esc(s.topic) : ""}</div>
+        <div class="m">${esc(s.teacherName || "")}${s.topic ? " · " + esc(s.topic) : ""}${me && me.role === "admin" && !s.ownerEmail ? ' <span class="tag warn">Unassigned</span>' : ""}</div>
         <div class="m faint">${new Date(s.date).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})}${s.durationSeconds ? " · " + fmtDur(s.durationSeconds) : ""}</div>
       </div>
     </div>`).join("") || `<p class="muted" style="padding:16px">${sessions.length ? "No lecture matches." : "No lectures yet."}</p>`;
@@ -435,9 +519,9 @@ function renderList() {
 }
 
 /* ---------- detail ---------- */
-let lastEval = null;
+let lastEval = null, viewVer = null, viewEv = null;
 async function openSession(id) {
-  current = id; tab = null; lastEval = null;
+  current = id; tab = null; lastEval = null; viewVer = null; viewEv = null;
   document.querySelectorAll(".sess").forEach(el => el.classList.toggle("on", el.dataset.id === id));
   $("detail").innerHTML = `<div class="placeholder">Loading…</div>`;
   await refreshDetail(true);
@@ -482,21 +566,28 @@ function renderDetail(ev) {
       <div class="grow"><div class="row"><h2>${esc(s.subject || "Lecture")}</h2>${statusPill(s.status)}</div>
         <div class="meta">
           ${s.teacherName ? `<span data-i="👤">${esc(s.teacherName)}</span>` : ""}
+          ${me.role === "admin" ? `<span data-i="📁">${s.ownerName ? esc(s.ownerName) + "'s folder" : "<b style='color:var(--gold-ink)'>Unassigned</b>"}</span>` : ""}
+          ${s.department ? `<span data-i="🏛">${esc(s.department)}${s.year ? " · " + YL[s.year] : ""}</span>` : ""}
           ${s.topic ? `<span data-i="📘">${esc(s.topic)}</span>` : ""}
           ${s.classRoom ? `<span data-i="🏫">${esc(s.classRoom)}</span>` : ""}
           <span data-i="🗓">${new Date(s.date).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})}</span>
           ${s.durationSeconds ? `<span data-i="⏱">${fmtDur(s.durationSeconds)}</span>` : ""}
           <span class="faint">${esc(s.sessionId)}</span></div></div>
       <button id="print" class="ghost" title="Print or save as PDF">⎙ Print</button>
-      <button id="rep">↻ Re-analyse</button>
+      ${me.role === "hod" ? "" : '<button id="rep">↻ Re-analyse</button>'}
     </div>
+    ${me.role === "admin" ? `<div class="adm"><span>Filed under</span><select id="asel"><option value="">Unassigned</option></select>
+        <button id="amove" class="ghost">Move</button>
+        ${s.mediaCleared ? '<span class="tag">Raw files cleared</span>' : s.status === "COMPLETED" ? '<button id="aclear" class="ghost" title="Deletes the board frames and audio; the report, transcript and board text are kept">🧹 Clear raw files</button>' : ""}</div>` : ""}
     <div class="stepper" id="stepper"></div><div class="now" id="now"></div>
     <div class="tabs"><button data-t="report">Evaluation report</button><button data-t="inputs">What was captured</button><button data-t="frames">Frames</button><button data-t="log">Live log</button></div>
     <div id="body"></div>`;
   renderStepper(ev);
   $("print").onclick = () => { if (tab !== "report") { tab = "report"; renderDetail(lastEval); } setTimeout(() => window.print(), 300); };
-  $("rep").onclick = async () => {
-    if (!confirm("Run the AI analysis again on this lecture? The current report will be replaced.")) return;
+  if (s.mediaCleared && $("rep")) { $("rep").disabled = true; $("rep").title = "The raw files were cleared, so this lecture cannot be analysed again"; }
+  if (me.role === "admin") wireAdminBar(s);
+  if ($("rep")) $("rep").onclick = async () => {
+    if (!confirm("Run the AI analysis again on this lecture? A new report version is saved; the earlier versions are kept.")) return;
     try { await api(`/session/${encodeURIComponent(s.sessionId)}/reprocess`, {method:"POST"}); tab = "log"; await loadList(); await refreshDetail(true); }
     catch (e) { alert(e.message); }
   };
@@ -507,7 +598,7 @@ function renderDetail(ev) {
   const body = $("body");
   if (tab === "log") body.innerHTML = `<div class="row" style="margin-bottom:8px"><label class="muted"><input type="checkbox" id="follow" checked> follow live</label>
       <span class="faint">refreshes every 2 seconds</span></div><pre class="log" id="slog">Loading…</pre>`;
-  else if (tab === "report") { body.innerHTML = captureCard(ev) + renderReport(ev); wireBars(); }
+  else if (tab === "report") { body.innerHTML = captureCard(ev) + versionBar(ev) + renderReport(viewVer && viewEv ? viewEv : ev); wireBars(); wireVersions(ev); }
   else if (tab === "frames") { body.innerHTML = captureCard(ev) + `<div class="gallery" id="gallery"><p class="muted">Loading frames…</p></div>`; loadFrames(s.sessionId); }
   else body.innerHTML = captureCard(ev) + renderInputs(ev);
 }
@@ -640,7 +731,9 @@ function renderReport(ev) {
       ${covered.length ? `<div class="tgroup"><div class="lab">Covered</div><div class="topics">${topics(covered, "cov")}</div></div>` : ""}
       ${missing.length ? `<div class="tgroup"><div class="lab">Missing</div><div class="topics">${topics(missing, "mis")}</div></div>` : ""}
       ${extra.length ? `<div class="tgroup"><div class="lab">Beyond the syllabus</div><div class="topics">${topics(extra, "ext")}</div></div>` : ""}
-      ${cur.summary ? `<div class="agent-sum">${esc(cur.summary)}</div>` : ""}</div>
+      ${(cur.contradictions || []).length ? `<div class="tgroup"><div class="lab">Differs from the reference</div><div class="topics">${topics(cur.contradictions, "mis")}</div></div>` : ""}
+      ${cur.summary ? `<div class="agent-sum">${esc(cur.summary)}</div>` : ""}
+      ${refNote(ev)}</div>
     <div class="card"><h3>🎓 Teaching style</h3>
       <div class="grid g-2" style="gap:12px;margin:0">
         <div><div class="lab muted" style="font-size:12px;margin-bottom:6px">What worked</div>${items(ped.strengths, "g", "✓")}</div>
@@ -710,6 +803,568 @@ async function refreshService() {
   if ($("pSvc").classList.contains("hidden") || !$("svc").value || !token) return;
   const t = await api(`/admin/logs/${encodeURIComponent($("svc").value)}?lines=1500`).catch(e => "Could not load: " + e.message);
   showLog($("svcLog"), t, $("svcFollow").checked);
+}
+
+
+/* ---------- helpers for the staff / data pages ---------- */
+const jsend = (path, body, method = "POST") => api(path, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+async function download(path, name) {
+  const r = await fetch(path, {headers: {Authorization: "Bearer " + token}});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+const initials = n => (n || "?").trim().split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+const fmtBytes = b => b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
+function when(ts) {
+  if (!ts) return "never";
+  const s = Math.round((Date.now() - ts) / 1000);
+  return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago"
+    : new Date(ts).toLocaleDateString([], {dateStyle: "medium"});
+}
+function genPassword() {
+  const abc = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", a = new Uint32Array(10);
+  crypto.getRandomValues(a); return Array.from(a, v => abc[v % abc.length]).join("");
+}
+const safeName = n => String(n || "staff").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/* ---------- password banner (starting / reset passwords) ---------- */
+function showPwBanner() {
+  const b = $("mustchange");
+  if (!me || !me.mustChangePassword) { b.classList.add("hidden"); return; }
+  b.classList.remove("hidden");
+  b.innerHTML = `<b>Change your password.</b> <span>You are still using a starting password.</span>
+    <input id="pwOld" type="password" placeholder="Current password" autocomplete="current-password">
+    <input id="pwNew" type="password" placeholder="New password (6+ characters)" autocomplete="new-password">
+    <button class="primary" id="pwSave">Save</button> <span id="pwMsg" class="note"></span>`;
+  $("pwSave").onclick = async () => {
+    try { await jsend("/api/v1/auth/change-password", {old_password: $("pwOld").value, new_password: $("pwNew").value});
+      me.mustChangePassword = false; showPwBanner(); }
+    catch (e) { $("pwMsg").textContent = e.message; }
+  };
+}
+$("myExport").onclick = async () => {
+  try { await download(`/api/v1/staff/${encodeURIComponent(me.email)}/export`, `my-reports-${safeName(me.name)}.zip`); } catch (e) { alert(e.message); }
+};
+
+/* ---------- admin bar on a lecture: move it to another staff member, clear raw files ---------- */
+async function wireAdminBar(s) {
+  const sel = $("asel"); if (!sel) return;
+  if (!staffData) staffData = await api("/api/v1/staff").catch(() => null);
+  if (!$("asel") || current !== s.sessionId) return;
+  (staffData ? staffData.staff.filter(x => x.active && x.role === "teacher") : []).forEach(x =>
+    sel.insertAdjacentHTML("beforeend", `<option value="${esc(x.email)}">${esc(x.name)}${x.department ? " · " + esc(x.department) : ""}</option>`));
+  sel.value = s.ownerEmail || "";
+  $("amove").onclick = async () => {
+    try { await jsend(`/api/v1/lectures/${encodeURIComponent(s.sessionId)}/assign`, {email: sel.value});
+      await loadList(); await refreshDetail(true); staffData = null; }
+    catch (e) { alert(e.message); }
+  };
+  if ($("aclear")) $("aclear").onclick = async () => {
+    if (!confirm("Delete the board frames and audio of this lecture?\n\nThe report, transcript and board text are kept. The lecture can no longer be analysed again.")) return;
+    try { const r = await jsend(`/api/v1/lectures/${encodeURIComponent(s.sessionId)}/clear-media`); await refreshDetail(true);
+      alert("Freed " + fmtBytes(r.freedBytes)); }
+    catch (e) { alert(e.message); }
+  };
+}
+
+function refNote(ev) {
+  const ref = ev.reference || (ev.evaluation || {}).reference; if (!ref) return "";
+  const list = (ref.resources || []).map(r => esc(r.title)).join(", ");
+  return ref.used ? `<div class="tgroup"><div class="lab">Compared against</div><div class="note" style="margin:0">📚 ${list}</div></div>`
+    : `<div class="tgroup"><div class="lab">Reference</div><div class="note" style="margin:0;color:var(--gold-ink)">No reference material was stored for this subject when it was analysed, so it was judged on its own content.${me.role === "admin" ? " Add some in the Catalogue tab, then Re-analyse." : ""}</div></div>`;
+}
+
+/* ---------- report versions (Re-analyse keeps every version) ---------- */
+function versionBar(ev) {
+  const v = ev.versions || []; if (v.length < 2) return "";
+  const latest = v[v.length - 1].version, cur = viewVer || latest;
+  return `<div class="vers"><span>Analysed ${v.length} times:</span>
+    ${v.map(x => `<button class="chip ${x.version === cur ? "on" : ""}" data-v="${x.version}">v${x.version}${x.score != null ? " · " + Math.round(x.score) : ""}${x.version === latest ? " (latest)" : ""}</button>`).join("")}
+    ${cur !== latest ? '<span class="tag warn">Viewing an older report</span>' : ""}</div>`;
+}
+function wireVersions(ev) {
+  const v = ev.versions || [], latest = v.length ? v[v.length - 1].version : null;
+  document.querySelectorAll(".vers .chip").forEach(b => b.onclick = async () => {
+    const n = Number(b.dataset.v);
+    if (n === latest) { viewVer = null; viewEv = null; }
+    else {
+      const r = await api(`/session/${encodeURIComponent(ev.session.sessionId)}/report/${n}`).catch(() => null);
+      if (!r) return;
+      viewVer = n; viewEv = {...ev, summary: r.report, evaluation: r.evaluation};
+    }
+    renderDetail(lastEval);
+  });
+}
+
+/* ---------- Staff tab (admin: manage logins; HOD: read their department) ---------- */
+const ROLE = {admin: "Administrator", hod: "Head of department", teacher: "Staff"};
+const YL = {1: "1st year", 2: "2nd year", 3: "3rd year", 4: "4th year"};
+let staffData = null, staffSel = null, roleFilter = "all", catData = null;
+const isAdmin = () => me && me.role === "admin";
+async function ensureCat(force) {
+  if (!isAdmin()) return null;
+  if (force || !catData) catData = await api("/api/v1/admin/catalog").catch(() => catData);
+  return catData;
+}
+function deptField(id, value) {
+  const d = catData ? catData.departments : [];
+  if (!d.length) return `<input id="${id}" value="${esc(value || "")}" placeholder="Add departments in the Catalogue tab first">`;
+  return `<select id="${id}">${value && !d.some(x => x.name === value) ? `<option>${esc(value)}</option>` : ""}${d.map(x => `<option ${x.name === value ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+}
+async function loadStaff() {
+  await ensureCat(true);
+  staffData = await api("/api/v1/staff").catch(() => staffData);
+  if (!staffData) return;
+  $("sadd").classList.toggle("hidden", !isAdmin());
+  $("sq").placeholder = isAdmin() ? "Search logins…" : "Search staff…";
+  $("sfilters").classList.toggle("hidden", !isAdmin());
+  if (!staffSel) staffSel = (staffData.unassigned && staffData.unassigned.lectures) ? "_unassigned"
+    : (staffData.staff.find(x => x.role === "teacher" && x.active) || staffData.staff[0] || {}).email;
+  renderStaffList();
+  if (staffSel) openStaff(staffSel);
+  else $("sdetail").innerHTML = `<div class="placeholder">${isAdmin() ? "Add your first staff member with “＋ Add login”." : "No staff in your department yet."}</div>`;
+}
+async function refreshStaffList() {
+  const d = await api("/api/v1/staff").catch(() => null);
+  if (d) { staffData = d; renderStaffList(); }
+}
+$("sq").oninput = () => staffData && renderStaffList();
+$("sdept").onchange = () => staffData && renderStaffList();
+$("sadd").onclick = async () => { await ensureCat(); staffSel = "_new"; renderStaffList(); renderAddStaff(); };
+function renderStaffList() {
+  const st = staffData.staff, un = staffData.unassigned || {lectures: 0, storageBytes: 0}, q = ($("sq").value || "").trim().toLowerCase();
+  const adm = isAdmin();
+  // department filter + role chips (admin)
+  if (adm) {
+    const depts = [...new Set(st.map(x => x.department).filter(Boolean))].sort(), cur = $("sdept").value;
+    $("sdept").innerHTML = `<option value="">All departments</option>` + depts.map(d => `<option ${d === cur ? "selected" : ""}>${esc(d)}</option>`).join("");
+    const n = r => st.filter(x => x.active && (r === "all" || x.role === r)).length;
+    $("sroles").innerHTML = [["all", "All"], ["teacher", "Staff"], ["hod", "HODs"], ["admin", "Admins"]]
+      .map(([k, l]) => `<button class="chip ${roleFilter === k ? "on" : ""}" data-r="${k}">${l} ${n(k)}</button>`).join("");
+    document.querySelectorAll("#sroles .chip").forEach(b => b.onclick = () => { roleFilter = b.dataset.r; renderStaffList(); });
+  }
+  const stats = adm ? [["Staff", st.filter(x => x.active && x.role === "teacher").length], ["HODs", st.filter(x => x.active && x.role === "hod").length],
+      ["Unassigned", un.lectures], ["Inactive", st.filter(x => !x.active).length]]
+    : [["Staff", st.filter(x => x.active).length], ["Lectures", st.reduce((a, x) => a + x.lectures, 0)], ["Inactive", st.filter(x => !x.active).length]];
+  $("sstats").innerHTML = stats.map(([k, v]) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+  const dsel = adm ? $("sdept").value : "";
+  const rows = st.filter(x => (roleFilter === "all" || x.role === roleFilter) && (!dsel || x.department === dsel)
+    && (!q || [x.name, x.email, x.department, ...(x.subjects || []).map(s => s.name)].join(" ").toLowerCase().includes(q)));
+  $("slist").innerHTML = (un.lectures && adm ? `<div class="sess ${staffSel === "_unassigned" ? "on" : ""}" data-k="_unassigned">
+      <div class="mini"><div class="bigav" style="width:44px;height:44px;font-size:17px;background:var(--panel2);color:var(--gold-ink)">?</div></div>
+      <div class="body"><div class="t">Unassigned</div><div class="m">${un.lectures} lecture${un.lectures === 1 ? "" : "s"} no account owns yet</div></div></div>` : "")
+    + rows.map(x => `<div class="sess ${staffSel === x.email ? "on" : ""}" data-k="${esc(x.email)}">
+      <div class="mini">${ring(x.avgScore, 44, 5)}</div>
+      <div class="body"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="t grow">${esc(x.name)}</span>
+        ${x.role !== "teacher" ? `<span class="tag">${x.role === "hod" ? "HOD" : "admin"}</span>` : ""}${x.active ? "" : '<span class="tag off">deactivated</span>'}</div>
+        <div class="m">${esc(x.department || (x.role === "admin" ? "All departments" : "No department"))}${x.role === "teacher" ? " · " + (x.subjects.length ? x.subjects.length + " subject" + (x.subjects.length === 1 ? "" : "s") : "no subjects yet") : ""}</div>
+        <div class="m faint">${x.role === "teacher" ? `${x.lectures} lecture${x.lectures === 1 ? "" : "s"} · ${fmtBytes(x.storageBytes)}` : esc(x.email)}</div></div></div>`).join("")
+    || `<p class="muted" style="padding:16px">No logins match.</p>`;
+  document.querySelectorAll("#slist .sess").forEach(el => el.onclick = () => openStaff(el.dataset.k));
+}
+async function openStaff(key) {
+  staffSel = key; renderStaffList();
+  if (key === "_new") return renderAddStaff();
+  if (key === "_unassigned") return renderUnassigned();
+  const d = await api(`/api/v1/staff/${encodeURIComponent(key)}`).catch(() => null);
+  if (!d || staffSel !== key) return;
+  renderStaff(d);
+}
+async function goLecture(id) { showTab("Sess"); await loadList(); await openSession(id); }
+
+function trendChart(series) {
+  if (series.length < 2) return `<div class="empty">A trend appears after two scored lectures.</div>`;
+  const W = 640, H = 170, pl = 30, pr = 14, pt = 12, pb = 24, n = series.length;
+  const x = i => pl + (W - pl - pr) * i / (n - 1), y = v => pt + (H - pt - pb) * (1 - v / 100);
+  const grid = [0, 50, 65, 80, 100].map(v => `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${v ? 'stroke-dasharray="3 4"' : ""}/>
+    <text x="${pl - 6}" y="${y(v)}" fill="var(--faint)" font-size="10" text-anchor="end" dominant-baseline="central">${v}</text>`).join("");
+  const pts = series.map((s, i) => [x(i), y(s.score)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const dots = series.map((s, i) => `<circle cx="${pts[i][0].toFixed(1)}" cy="${pts[i][1].toFixed(1)}" r="5" fill="${band(s.score).color}" stroke="var(--panel)" stroke-width="2">
+    <title>${esc(s.subject)} · ${new Date(s.date).toLocaleDateString()} · ${Math.round(s.score)}/100</title></circle>`).join("");
+  const dl = d => new Date(d).toLocaleDateString([], {day: "numeric", month: "short"});
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score of each lecture over time">${grid}
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>${dots}
+    <text x="${pl}" y="${H - 6}" fill="var(--faint)" font-size="10">${dl(series[0].date)}</text>
+    <text x="${W - pr}" y="${H - 6}" fill="var(--faint)" font-size="10" text-anchor="end">${dl(series[n - 1].date)}</text></svg>`;
+}
+
+function subjChip(s) { return `<span class="tag" title="${esc(s.department)}">${esc(s.name)} · ${esc(s.department)} · ${esc(s.yearLabel)}</span>`; }
+function renderStaff(d) {
+  const p = d.profile, ls = d.lectures, adm = isAdmin();
+  const tr = !p.trend ? "–" : p.trend > 0 ? "▲ " + p.trend : "▼ " + Math.abs(p.trend);
+  const tile = (v, k, h) => `<div class="tile"><div class="v">${v}</div><div class="k">${k}</div>${h ? `<div class="h">${h}</div>` : ""}</div>`;
+  const isStaff = p.role === "teacher";
+  $("sdetail").innerHTML = `
+    <div class="shead"><div class="bigav">${esc(initials(p.name))}</div>
+      <div><h2>${esc(p.name)}</h2>
+        <div class="meta"><span data-i="✉">${esc(p.email)}</span>${p.department ? `<span data-i="🏛">${esc(p.department)}</span>` : ""}
+          <span class="tag">${ROLE[p.role] || p.role}</span>${p.active ? "" : '<span class="tag off">Deactivated</span>'}
+          ${p.mustChangePassword ? '<span class="tag warn">Has not changed the starting password</span>' : ""}</div></div>
+      <div class="acts">${isStaff ? '<button id="sExport">⬇ Export reports</button>' : ""}
+        ${adm ? `<button id="sEdit">✎ Edit</button><button id="sReset">🔑 Reset password</button>
+        ${p.active ? '<button id="sOff" class="danger">Deactivate</button>' : '<button id="sOn" class="primary">Reactivate</button>'}` : ""}</div></div>
+    <div id="sform"></div>
+    ${isStaff ? `<div class="card" style="margin-bottom:16px"><div class="row"><h3 class="grow" style="margin:0">📘 Subjects taught</h3>
+        ${adm ? '<button id="tEdit">Edit subjects</button>' : ""}</div>
+      <div id="tBody" style="margin-top:10px">${d.subjects.length ? `<div class="chips">${d.subjects.map(subjChip).join("")}</div>`
+        : `<div class="empty">${adm ? "No subjects yet. Choose the subjects this person teaches: they can only record those." : "No subjects assigned yet."}</div>`}</div></div>` : ""}
+    ${isStaff ? `<div class="cap" style="grid-template-columns:repeat(6,1fr);margin-bottom:16px">
+      ${tile(p.lectures, "Lectures", p.completed + " reported" + (p.failed ? " · " + p.failed + " failed" : ""))}
+      ${tile(p.avgScore == null ? "–" : Math.round(p.avgScore), "Average score", "")}
+      ${tile(p.latestScore == null ? "–" : Math.round(p.latestScore), "Latest score", "")}
+      ${tile(tr, "Since previous", "")}
+      ${tile(fmtBytes(p.storageBytes), "Stored", "")}
+      ${tile(when(p.lastLoginAt), "Last sign-in", "")}
+    </div>
+    <div class="card" style="margin-bottom:16px"><h3>📈 Score of each lecture</h3>${trendChart(d.scoreSeries)}</div>
+    <div class="card"><h3>🗂 Lectures and reports</h3>
+      ${ls.length ? `<table class="nt"><tr><th>Date</th><th>Subject</th><th>Status</th><th>Score</th><th>Saved reports</th></tr>
+        ${ls.map(s => `<tr class="click" data-id="${esc(s.sessionId)}"><td>${new Date(s.date).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})}</td>
+          <td>${esc(s.subject)}<div class="faint" style="font-size:12px">${esc([s.year ? YL[s.year] : "", s.topic, s.classRoom].filter(Boolean).join(" · "))}</div></td>
+          <td>${statusPill(s.status)}</td><td>${s.score == null ? "–" : Math.round(s.score)}</td>
+          <td class="muted">${s.reportCount} version${s.reportCount === 1 ? "" : "s"}${s.mediaCleared ? " · raw files cleared" : ""}</td></tr>`).join("")}</table>`
+        : `<div class="empty">No lectures recorded under this account yet.</div>`}
+      ${adm ? `<p class="note" style="margin-top:12px">Files for this person live in <code>sessions/${esc(p.folder)}/</code>, one folder per lecture. Their reports are also saved in the database.</p>` : ""}
+    </div>` : `<div class="card"><p class="note" style="margin:0">${p.role === "hod"
+        ? `Head of <b>${esc(p.department || "–")}</b>. Signs in on this website and can read the reports and evaluations of that department's staff. Cannot change anything.`
+        : "Administrator: signs in on this website and manages everything."}</p></div>`}`;
+  document.querySelectorAll("#sdetail tr.click").forEach(tr => tr.onclick = () => goLecture(tr.dataset.id));
+  if ($("sExport")) $("sExport").onclick = async () => { try { await download(`/api/v1/staff/${encodeURIComponent(p.email)}/export`, `reports-${safeName(p.name)}.zip`); } catch (e) { alert(e.message); } };
+  if (!adm) return;
+  $("sEdit").onclick = () => editStaffForm(p);
+  if ($("tEdit")) $("tEdit").onclick = () => editSubjects(p, d.subjectIds);
+  $("sReset").onclick = async () => {
+    if (!confirm(`Reset the password of ${p.name}?\n\nThey are signed out everywhere and must choose a new password at their next sign-in.`)) return;
+    try { const r = await jsend(`/api/v1/users/${encodeURIComponent(p.email)}/reset-password`, {});
+      $("sform").innerHTML = `<div class="card" style="margin-bottom:16px"><h3>🔑 Temporary password</h3>
+        <div class="secret">${esc(r.temporaryPassword)}</div>
+        <p class="note">Give this to ${esc(p.name)}. It is shown only now. They will be asked to change it when they sign in.</p></div>`; }
+    catch (e) { alert(e.message); }
+  };
+  if ($("sOff")) $("sOff").onclick = async () => {
+    if (!confirm(`Deactivate ${p.name}?\n\nThey can no longer sign in. Their lectures and reports are kept.`)) return;
+    try { await api(`/api/v1/users/${encodeURIComponent(p.email)}`, {method: "DELETE"}); await loadStaff(); } catch (e) { alert(e.message); }
+  };
+  if ($("sOn")) $("sOn").onclick = async () => { try { await jsend(`/api/v1/users/${encodeURIComponent(p.email)}/activate`); await loadStaff(); } catch (e) { alert(e.message); } };
+}
+/* which subjects (department + year) a staff member teaches: they can record only these in the app */
+async function editSubjects(p, current) {
+  const cat = await ensureCat(true), subs = (cat ? cat.subjects : []).filter(s => s.active), have = new Set(current || []);
+  if (!subs.length) { $("tBody").innerHTML = `<div class="empty">No subjects exist yet. Add them in the Catalogue tab first.</div>`; return; }
+  const mine = subs.filter(s => s.department === p.department), other = subs.filter(s => s.department !== p.department);
+  const group = list => {
+    const byDept = {}; list.forEach(s => ((byDept[s.department] = byDept[s.department] || {})[s.year] = byDept[s.department][s.year] || []).push(s));
+    return Object.keys(byDept).sort().map(dn => `<div class="tgroup"><div class="lab">${esc(dn)}</div>
+      ${Object.keys(byDept[dn]).sort().map(y => `<div class="yrrow"><span class="yl">${YL[y]}</span><div class="chks">
+        ${byDept[dn][y].map(s => `<label class="chk"><input type="checkbox" value="${esc(s.id)}" ${have.has(s.id) ? "checked" : ""}> ${esc(s.name)}${s.code ? ` <span class="faint">${esc(s.code)}</span>` : ""}</label>`).join("")}</div></div>`).join("")}</div>`).join("");
+  };
+  $("tBody").innerHTML = `<p class="note" style="margin-top:0">Tick every subject ${esc(p.name)} teaches. Subjects are per department and year of the batch.</p>
+    ${group(mine)}${other.length ? `<details ${mine.length ? "" : "open"}><summary class="note" style="cursor:pointer;margin:8px 0">Subjects of other departments</summary>${group(other)}</details>` : ""}
+    <div class="row" style="margin-top:12px"><button class="primary" id="tSave">Save subjects</button><button class="ghost" id="tCancel">Cancel</button><span class="note" id="tMsg"></span></div>`;
+  $("tCancel").onclick = () => openStaff(p.email);
+  $("tSave").onclick = async () => {
+    const ids = [...document.querySelectorAll("#tBody input[type=checkbox]:checked")].map(x => x.value);
+    try { await jsend(`/api/v1/users/${encodeURIComponent(p.email)}/subjects`, {subjectIds: ids}, "PUT"); await refreshStaffList(); await openStaff(p.email); }
+    catch (e) { $("tMsg").textContent = e.message; }
+  };
+}
+function editStaffForm(p) {
+  $("sform").innerHTML = `<div class="card" style="margin-bottom:16px"><h3>✎ Edit ${esc(p.name)}</h3><div class="form">
+    <label>Name<input id="eName" value="${esc(p.name)}"></label>
+    <label>Login type<select id="eRole"><option value="teacher" ${p.role === "teacher" ? "selected" : ""}>Staff (uses the app)</option><option value="hod" ${p.role === "hod" ? "selected" : ""}>Head of department (website)</option><option value="admin" ${p.role === "admin" ? "selected" : ""}>Administrator</option></select></label>
+    <label>Department<span id="eDeptBox">${deptField("eDept", p.department)}</span></label>
+    <div class="full row"><button class="primary" id="eSave">Save</button><button class="ghost" id="eCancel">Cancel</button><span class="note" id="eMsg"></span></div></div></div>`;
+  $("eCancel").onclick = () => $("sform").innerHTML = "";
+  $("eRole").onchange = () => $("eDeptBox").style.display = $("eRole").value === "admin" ? "none" : "";
+  $("eRole").onchange();
+  $("eSave").onclick = async () => {
+    try { await jsend(`/api/v1/users/${encodeURIComponent(p.email)}`, {name: $("eName").value, role: $("eRole").value, department: $("eDept").value}, "PATCH");
+      await loadStaff(); } catch (e) { $("eMsg").textContent = e.message; }
+  };
+}
+function renderAddStaff() {
+  $("sdetail").innerHTML = `<div class="shead"><div><h2>Add a login</h2>
+    <div class="note">Only an administrator can create logins. <b>Staff</b> sign in to the BoardSYNC app on the board; <b>heads of department</b> sign in on this website to read their department. Give each person the email and password below.</div></div></div>
+    <div class="card"><div class="form">
+      <label>Login type *<select id="nRole"><option value="teacher">Staff (uses the app)</option><option value="hod">Head of department (website)</option><option value="admin">Administrator</option></select></label>
+      <label>Department *<span id="nDeptBox">${deptField("nDept", "")}</span></label>
+      <label>Full name *<input id="nName" placeholder="e.g. Deepthi"></label>
+      <label>Email *<input id="nEmail" type="email" placeholder="name@school.edu"></label>
+      <label>Starting password *<input id="nPw" value="${genPassword()}"></label>
+      <div class="full row"><button class="primary" id="nSave">Create login</button><button class="ghost" id="nGen">New password</button>
+        <span class="note" id="nMsg"></span></div></div></div>`;
+  $("nRole").onchange = () => $("nDeptBox").parentElement.style.display = $("nRole").value === "admin" ? "none" : "";
+  $("nGen").onclick = () => $("nPw").value = genPassword();
+  $("nSave").onclick = async () => {
+    const pw = $("nPw").value, email = $("nEmail").value.trim().toLowerCase(), role = $("nRole").value;
+    try { const r = await jsend("/api/v1/users", {name: $("nName").value, email, password: pw, role, department: role === "admin" ? "" : $("nDept").value});
+      staffSel = email; staffData = await api("/api/v1/staff"); await ensureCat(true); renderStaffList(); await openStaff(email);
+      $("sform").innerHTML = `<div class="card" style="margin-bottom:16px"><h3>✓ Login created</h3>
+        <p class="note" style="margin-top:0">Give ${esc(r.name)} these sign-in details. They will be asked to change the password.</p>
+        <div class="secret">${esc(email)}</div> <div class="secret">${esc(pw)}</div>
+        ${role === "teacher" ? `<p class="note">Next: choose the subjects they teach under <b>Subjects taught</b>. They cannot record until you do.</p>` : ""}
+        ${r.claimedLectures ? `<p class="note ok-note">${r.claimedLectures} earlier lecture${r.claimedLectures === 1 ? "" : "s"} recorded under this name moved into their folder.</p>` : ""}</div>`; }
+    catch (e) { $("nMsg").textContent = e.message; }
+  };
+}
+async function renderUnassigned() {
+  const all = await api("/session").catch(() => []);
+  if (staffSel !== "_unassigned") return;
+  const un = all.filter(s => !s.ownerEmail), accts = (staffData ? staffData.staff : []).filter(x => x.active);
+  $("sdetail").innerHTML = `<div class="shead"><div class="bigav" style="background:var(--panel2);color:var(--gold-ink)">?</div>
+    <div><h2>Unassigned lectures</h2><div class="note">The board named a teacher that matches no account. Add the account with the same name and these move to it automatically, or file each one yourself.</div></div></div>
+    <div class="card">${un.length ? `<table class="nt"><tr><th>Date</th><th>Named on the lecture</th><th>Subject</th><th>Status</th><th>File under</th></tr>
+      ${un.map(s => `<tr><td>${new Date(s.date).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})}</td><td>${esc(s.teacherName || "–")}</td>
+        <td><a href="#" data-id="${esc(s.sessionId)}" class="open">${esc(s.subject || "Lecture")}</a></td><td>${statusPill(s.status)}</td>
+        <td><select data-sid="${esc(s.sessionId)}"><option value="">Choose…</option>${accts.map(a => `<option value="${esc(a.email)}">${esc(a.name)}</option>`).join("")}</select>
+        <button class="ghost move" data-sid="${esc(s.sessionId)}">File</button></td></tr>`).join("")}</table>`
+      : `<div class="empty">Every lecture belongs to a staff member.</div>`}</div>`;
+  document.querySelectorAll("#sdetail a.open").forEach(a => a.onclick = e => { e.preventDefault(); goLecture(a.dataset.id); });
+  document.querySelectorAll("#sdetail button.move").forEach(b => b.onclick = async () => {
+    const email = document.querySelector(`#sdetail select[data-sid="${b.dataset.sid}"]`).value; if (!email) return;
+    try { await jsend(`/api/v1/lectures/${encodeURIComponent(b.dataset.sid)}/assign`, {email}); await loadStaff(); } catch (e) { alert(e.message); }
+  });
+}
+
+/* ---------- Catalogue tab (admin): departments, classes, subjects by year, topics, reference material ---------- */
+let catSel = null, catTimer = null;
+const KIND_ICON = {document: "📄", slides: "🖼", sheet: "📊", image: "🖼", audio: "🎧", video: "🎬"};
+async function loadCat() {
+  await ensureCat(true);
+  if (!staffData) staffData = await api("/api/v1/staff").catch(() => null);
+  if (!catData) { $("cdetail").innerHTML = `<div class="placeholder">Could not load the catalogue.</div>`; return; }
+  if (!catSel) catSel = "_lists";
+  renderCatList(); openCat(catSel);
+}
+$("cq").oninput = () => catData && renderCatList();
+$("cdeptf").onchange = () => catData && renderCatList();
+$("cadd").onclick = async () => { await ensureCat(); catSel = "_new"; renderCatList(); renderCatForm(null); };
+function renderCatList() {
+  const q = ($("cq").value || "").trim().toLowerCase(), dsel = $("cdeptf").value, cur = dsel;
+  $("cdeptf").innerHTML = `<option value="">All departments</option>` + catData.departments.map(d => `<option ${d.name === cur ? "selected" : ""}>${esc(d.name)}</option>`).join("");
+  const subs = catData.subjects.filter(s => (!dsel || s.department === dsel) && (!q || [s.name, s.code, s.department].join(" ").toLowerCase().includes(q)));
+  const groups = {}; subs.forEach(s => (groups[s.department + "|" + s.year] = groups[s.department + "|" + s.year] || []).push(s));
+  const keys = Object.keys(groups).sort((a, b) => { const [da, ya] = a.split("|"), [db, yb] = b.split("|"); return da.localeCompare(db) || ya - yb; });
+  $("cstats").innerHTML = [["Departments", catData.departments.length], ["Subjects", catData.subjects.filter(s => s.active).length],
+    ["With reference", catData.subjects.filter(s => s.active && s.resourcesReady).length], ["Classes", catData.classrooms.length]]
+    .map(([k, v]) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+  $("clist").innerHTML = `<div class="sess ${catSel === "_lists" ? "on" : ""}" data-k="_lists"><div class="mini"><div class="bigav" style="width:44px;height:44px;font-size:18px">🏛</div></div>
+      <div class="body"><div class="t">Departments &amp; classes</div><div class="m">${catData.departments.length} department${catData.departments.length === 1 ? "" : "s"} · ${catData.classrooms.length} class${catData.classrooms.length === 1 ? "" : "es"}</div></div></div>`
+    + (keys.map(k => { const [dn, y] = k.split("|");
+      return `<div class="glab">${esc(dn)} · ${YL[y]}</div>` + groups[k].map(s => `<div class="sess ${catSel === s.id ? "on" : ""}" data-k="${esc(s.id)}">
+        <div class="body"><div class="row" style="gap:6px;flex-wrap:nowrap"><span class="t grow">${esc(s.name)}</span>${s.active ? "" : '<span class="tag off">removed</span>'}</div>
+          <div class="m">${s.code ? esc(s.code) + " · " : ""}${s.topics.length} topic${s.topics.length === 1 ? "" : "s"}</div>
+          <div class="m ${s.resourcesReady ? "faint" : ""}">${s.resourcesReady ? `📚 ${s.resourcesReady} reference${s.resourcesReady === 1 ? "" : "s"} ready` : '<span style="color:var(--gold-ink)">No reference material yet</span>'}</div></div></div>`).join("");
+    }).join("") || `<p class="muted" style="padding:16px">${catData.subjects.length ? "No subjects match." : "No subjects yet. Add departments first, then “＋ Add subject”."}</p>`);
+  document.querySelectorAll("#clist .sess").forEach(el => el.onclick = () => openCat(el.dataset.k));
+}
+async function openCat(key) {
+  catSel = key; renderCatList(); clearTimeout(catTimer);
+  if (key === "_lists") return renderLists();
+  if (key === "_new") return renderCatForm(null);
+  const s = await api(`/api/v1/admin/subjects/${encodeURIComponent(key)}`).catch(() => null);
+  if (!s || catSel !== key) return;
+  renderSubject(s);
+  if (s.resources.some(r => r.status === "PENDING" || r.status === "PROCESSING"))
+    catTimer = setTimeout(async () => { await ensureCat(true); if (catSel === key && !$("pCat").classList.contains("hidden")) openCat(key); }, 2500);
+}
+async function catAct(fn) { try { await fn(); await ensureCat(true); renderCatList(); } catch (e) { alert(e.message); } }
+
+function renderLists() {
+  const D = catData.departments, C = catData.classrooms;
+  $("cdetail").innerHTML = `<div class="shead"><div><h2>Departments &amp; classes</h2>
+    <div class="note">The lists staff choose from. Subjects belong to a department and a year of the batch (1st to 4th year). Renaming a department updates its staff, heads of department, subjects and lectures.</div></div></div>
+    <div class="card" style="margin-bottom:16px"><h3>🏛 Departments</h3>
+      ${D.length ? `<table class="nt"><tr><th>Department</th><th>Short code</th><th>Head of department</th><th>Staff</th><th>Subjects</th><th></th></tr>
+        ${D.map(d => `<tr><td><b>${esc(d.name)}</b></td><td class="muted">${esc(d.code || "–")}</td>
+          <td class="muted">${d.hods.length ? d.hods.map(h => esc(h.name)).join(", ") : '<span style="color:var(--gold-ink)">none yet</span>'}</td><td>${d.staff}</td><td>${d.subjects}</td>
+          <td style="white-space:nowrap"><button class="ghost dren" data-id="${d.id}" data-n="${esc(d.name)}" data-c="${esc(d.code || "")}">Rename</button>
+          <button class="ghost danger ddel" data-id="${d.id}" data-n="${esc(d.name)}">Remove</button></td></tr>`).join("")}</table>` : `<div class="empty">No departments yet. Add the first one below.</div>`}
+      <div class="row" style="margin-top:12px"><input id="dName" placeholder="Department name, e.g. Computer Science" style="min-width:260px"><input id="dCode" placeholder="Code (CSE)" style="width:110px">
+        <button class="primary" id="dAdd">Add department</button><span class="note" id="dMsg"></span></div></div>
+    <div class="card"><h3>🏫 Classes / rooms</h3>
+      <p class="note" style="margin-top:0">Staff pick one of these before recording. Leave the list empty to skip the question.</p>
+      <div class="chips" style="margin-bottom:12px">${C.map(c => `<span class="chip rm">${esc(c.name)} <button class="x orm" data-id="${c.id}" title="Remove">✕</button></span>`).join("") || '<span class="muted">No classes yet.</span>'}</div>
+      <div class="row"><input id="oName" placeholder="e.g. CSE-3A or Lab 2" style="min-width:220px"><button class="primary" id="oAdd">Add</button><span class="note" id="oMsg"></span></div></div>`;
+  $("dAdd").onclick = async () => { try { await jsend("/api/v1/admin/departments", {name: $("dName").value, code: $("dCode").value}); await ensureCat(true); renderLists(); renderCatList(); } catch (e) { $("dMsg").textContent = e.message; } };
+  $("dName").onkeydown = e => { if (e.key === "Enter") $("dAdd").click(); };
+  document.querySelectorAll("button.dren").forEach(b => b.onclick = async () => {
+    const n = prompt("New name for this department:", b.dataset.n); if (n == null || !n.trim()) return;
+    try { await jsend(`/api/v1/admin/departments/${b.dataset.id}`, {name: n}, "PATCH"); await ensureCat(true); staffData = null; renderLists(); renderCatList(); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("button.ddel").forEach(b => b.onclick = async () => {
+    if (!confirm(`Remove the department ${b.dataset.n}?`)) return;
+    try { await api(`/api/v1/admin/departments/${b.dataset.id}`, {method: "DELETE"}); await ensureCat(true); renderLists(); renderCatList(); } catch (e) { alert(e.message); } });
+  $("oAdd").onclick = async () => { try { await jsend("/api/v1/admin/options", {kind: "classroom", name: $("oName").value}); await ensureCat(true); renderLists(); renderCatList(); } catch (e) { $("oMsg").textContent = e.message; } };
+  $("oName").onkeydown = e => { if (e.key === "Enter") $("oAdd").click(); };
+  document.querySelectorAll("button.orm").forEach(b => b.onclick = async () => { try { await api(`/api/v1/admin/options/${b.dataset.id}`, {method: "DELETE"}); await ensureCat(true); renderLists(); renderCatList(); } catch (e) { alert(e.message); } });
+}
+function yearSelect(id, v) { return `<select id="${id}">${[1, 2, 3, 4].map(y => `<option value="${y}" ${y === v ? "selected" : ""}>${YL[y]}</option>`).join("")}</select>`; }
+function renderCatForm(s) {
+  if (!catData.departments.length) { $("cdetail").innerHTML = `<div class="placeholder"><div>Add a department first.<br><button class="primary" id="gotoD" style="margin-top:12px">Go to Departments &amp; classes</button></div></div>`;
+    $("gotoD").onclick = () => openCat("_lists"); return; }
+  $("cdetail").innerHTML = `<div class="shead"><div><h2>${s ? "Edit subject" : "Add a subject"}</h2>
+    <div class="note">A subject belongs to one department and one year of the batch. “Operating Systems” taught to 2nd year and to 3rd year are two subjects, each with its own topics and reference material.</div></div></div>
+    <div class="card"><div class="form">
+      <label>Subject name *<input id="sbName" value="${esc(s ? s.name : "")}" placeholder="e.g. Operating Systems"></label>
+      <label>Subject code<input id="sbCode" value="${esc(s ? s.code : "")}" placeholder="e.g. CS301"></label>
+      <label>Department *<span>${deptField("sbDept", s ? s.department : "")}</span></label>
+      <label>Year of the batch *${yearSelect("sbYear", s ? s.year : 1)}</label>
+      <div class="full row"><button class="primary" id="sbSave">${s ? "Save" : "Add subject"}</button><button class="ghost" id="sbCancel">Cancel</button><span class="note" id="sbMsg"></span></div></div></div>`;
+  $("sbCancel").onclick = () => openCat(s ? s.id : "_lists");
+  $("sbSave").onclick = async () => {
+    const body = {name: $("sbName").value, code: $("sbCode").value, department: $("sbDept").value, year: Number($("sbYear").value)};
+    try { const r = s ? await jsend(`/api/v1/admin/subjects/${s.id}`, body, "PATCH") : await jsend("/api/v1/admin/subjects", body);
+      await ensureCat(true); staffData = null; catSel = r.id; renderCatList(); await openCat(r.id); } catch (e) { $("sbMsg").textContent = e.message; }
+  };
+}
+function resRow(r, topicName) {
+  const st = r.status === "READY" ? `<span class="pill s-COMPLETED">✓ Ready · ${(r.textChars / 1000).toFixed(r.textChars < 10000 ? 1 : 0)}k characters</span>`
+    : r.status === "FAILED" ? `<span class="pill s-FAILED">✕ Could not read</span>` : `<span class="pill s-PROCESSING"><i class="spin"></i>Reading…</span>`;
+  return `<tr><td>${KIND_ICON[r.kind] || "📄"} <b>${esc(r.title)}</b><div class="faint" style="font-size:12px">${esc(r.filename)} · ${fmtBytes(r.size)} · ${esc(topicName || "whole subject")}</div>
+      ${r.status === "FAILED" ? `<div style="font-size:12px;color:var(--bad-ink)">${esc(r.note)}</div>` : ""}</td><td>${st}</td>
+    <td style="white-space:nowrap"><button class="ghost rview" data-id="${r.id}" ${r.status === "READY" ? "" : "disabled"}>Preview</button>
+      <button class="ghost rdl" data-id="${r.id}" data-n="${esc(r.filename)}">Download</button>
+      ${r.status === "FAILED" ? `<button class="ghost rretry" data-id="${r.id}">Try again</button>` : ""}
+      <button class="ghost danger rdel" data-id="${r.id}" data-n="${esc(r.title)}">Delete</button></td></tr>`;
+}
+function renderSubject(s) {
+  const T = Object.fromEntries(s.topics.map(t => [t.id, t.name]));
+  const taught = staffData ? staffData.staff.filter(x => x.active && x.role === "teacher" && (x.subjects || []).some(y => y.id === s.id)) : [];
+  $("cdetail").innerHTML = `
+    <div class="shead"><div><h2>${esc(s.name)}</h2>
+      <div class="meta">${s.code ? `<span data-i="#">${esc(s.code)}</span>` : ""}<span data-i="🏛">${esc(s.department)}</span><span data-i="🎓">${esc(s.yearLabel)}</span>
+        ${s.active ? "" : '<span class="tag off">Removed</span>'}</div></div>
+      <div class="acts"><button id="sbEdit">✎ Edit</button>${s.active ? '<button id="sbOff" class="danger">Remove</button>' : '<button id="sbOn" class="primary">Restore</button>'}</div></div>
+    <div id="cform"></div>
+    <div class="card" style="margin-bottom:16px"><h3>🧭 Taught by</h3>
+      ${taught.length ? `<div class="chips">${taught.map(x => `<span class="tag">${esc(x.name)}</span>`).join("")}</div>` : `<div class="empty">Nobody teaches this subject yet. Add it to a staff member under Staff → Subjects taught.</div>`}</div>
+    <div class="card" style="margin-bottom:16px"><h3>📑 Topics</h3>
+      <p class="note" style="margin-top:0">Staff choose the topic of each lecture from this list, and the lecture is checked against it.</p>
+      <div class="chips" style="margin-bottom:12px">${s.topics.map(t => `<span class="chip rm">${esc(t.name)} <button class="x trm" data-id="${t.id}" title="Remove">✕</button></span>`).join("") || '<span class="muted">No topics yet.</span>'}</div>
+      <div class="form"><label class="full">Add topics (one per line)<textarea id="tNew" rows="3" placeholder="Process scheduling&#10;Paging and segmentation&#10;Deadlocks" style="width:100%"></textarea></label>
+        <div class="full row"><button class="primary" id="tAdd">Add topics</button><span class="note" id="tMsg"></span></div></div></div>
+    <div class="card"><h3>📚 Reference material</h3>
+      <p class="note" style="margin-top:0">Books, papers, slides, syllabus, pictures or videos. Each lecture on this subject is compared with them: topics covered or missing, and statements that disagree with them. A resource tied to one topic is used only for lectures on that topic.</p>
+      ${s.resources.length ? `<table class="nt">${s.resources.map(r => resRow(r, T[r.topicId])).join("")}</table>` : `<div class="empty">Nothing uploaded yet: lectures on this subject are scored on their own content only.</div>`}
+      <div class="form" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <label>Title<input id="rTitle" placeholder="e.g. Operating System Concepts, ch. 8–9"></label>
+        <label>Applies to<select id="rTopic"><option value="">Whole subject</option>${s.topics.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label>
+        <label class="full">File<input id="rFile" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.txt,.md,.csv,.html,.rtf,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.mp4,.mkv,.mov,.webm"></label>
+        <div class="full row"><button class="primary" id="rUp">Upload</button><span class="note" id="rMsg">PDF, Word, PowerPoint, Excel, text: readable at once. Pictures, audio and video are read by the AI and take a few minutes.</span></div></div></div>`;
+  $("sbEdit").onclick = () => renderCatForm(s);
+  if ($("sbOff")) $("sbOff").onclick = async () => { if (!confirm(`Remove ${s.name} (${s.department}, ${s.yearLabel})?\n\nStaff can no longer pick it. Old lectures keep their subject, and the reference material is kept so you can restore it.`)) return;
+    await catAct(() => jsend(`/api/v1/admin/subjects/${s.id}`, {active: false}, "PATCH")); staffData = null; openCat(s.id); };
+  if ($("sbOn")) $("sbOn").onclick = async () => { await catAct(() => jsend(`/api/v1/admin/subjects/${s.id}`, {active: true}, "PATCH")); openCat(s.id); };
+  $("tAdd").onclick = async () => { const names = $("tNew").value.split("\n").map(x => x.trim()).filter(Boolean);
+    if (!names.length) return;
+    try { const r = await jsend(`/api/v1/admin/subjects/${s.id}/topics`, {names}); await ensureCat(true); await openCat(s.id);
+      if (r.skipped.length && $("tMsg")) $("tMsg").textContent = r.skipped.join("; "); } catch (e) { $("tMsg").textContent = e.message; } };
+  document.querySelectorAll("button.trm").forEach(b => b.onclick = async () => { await catAct(() => api(`/api/v1/admin/topics/${b.dataset.id}`, {method: "DELETE"})); openCat(s.id); });
+  $("rUp").onclick = async () => {
+    const f = $("rFile").files[0]; if (!f) { $("rMsg").textContent = "Choose a file first."; return; }
+    const fd = new FormData(); fd.append("file", f); fd.append("title", $("rTitle").value); fd.append("topic_id", $("rTopic").value);
+    $("rUp").disabled = true; $("rMsg").textContent = "Uploading " + fmtBytes(f.size) + "…";
+    try { const r = await fetch(`/api/v1/admin/subjects/${s.id}/resources`, {method: "POST", headers: {Authorization: "Bearer " + token}, body: fd});
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      await ensureCat(true); renderCatList(); openCat(s.id); } catch (e) { $("rMsg").textContent = e.message; $("rUp").disabled = false; }
+  };
+  document.querySelectorAll("button.rdl").forEach(b => b.onclick = async () => { try { await download(`/api/v1/admin/resources/${b.dataset.id}/file`, b.dataset.n); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("button.rdel").forEach(b => b.onclick = async () => { if (!confirm(`Delete “${b.dataset.n}”?\n\nLectures analysed later no longer use it.`)) return;
+    await catAct(() => api(`/api/v1/admin/resources/${b.dataset.id}`, {method: "DELETE"})); openCat(s.id); });
+  document.querySelectorAll("button.rretry").forEach(b => b.onclick = async () => { await catAct(() => jsend(`/api/v1/admin/resources/${b.dataset.id}/retry`)); openCat(s.id); });
+  document.querySelectorAll("button.rview").forEach(b => b.onclick = async () => {
+    const t = await api(`/api/v1/admin/resources/${b.dataset.id}/text?chars=4000`).catch(e => e.message);
+    $("cform").innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row"><h3 class="grow" style="margin:0">What the AI reads</h3><button class="ghost" id="pvClose">Close</button></div>
+      <pre class="log" style="margin-top:10px;max-height:260px;overflow:auto;white-space:pre-wrap">${esc(t)}</pre></div>`;
+    $("pvClose").onclick = () => $("cform").innerHTML = ""; });
+}
+
+/* ---------- Department tab (head of department) ---------- */
+async function loadDept() {
+  const d = await api("/api/v1/department").catch(e => { $("deptBody").innerHTML = `<div class="placeholder">${esc(e.message)}</div>`; return null; });
+  if (!d) return;
+  const tile = (v, k) => `<div class="tile"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("deptBody").innerHTML = `
+    <div class="shead"><div><h2>${esc(d.department)}</h2><div class="note">Department overview${d.hods.length ? " · Head: " + d.hods.map(h => esc(h.name)).join(", ") : ""}. You can read every report and evaluation of your department's staff.</div></div></div>
+    <div class="cap" style="grid-template-columns:repeat(4,1fr);margin-bottom:16px">${tile(d.staff.length, "Staff")}${tile(d.lectures, "Lectures")}${tile(d.avgScore == null ? "–" : Math.round(d.avgScore), "Average score")}${tile(d.staff.filter(s => s.lectures).length, "Staff with lectures")}</div>
+    <div class="grid" style="grid-template-columns:repeat(4,1fr)">${d.years.map(y => `<div class="card yrcard"><h3>${esc(y.label)}</h3>
+      <div class="row" style="gap:14px">${ring(y.avgScore, 64, 7)}<div><div style="font-weight:700;font-size:18px">${y.lectures}</div><div class="muted" style="font-size:12px">lecture${y.lectures === 1 ? "" : "s"}</div></div></div>
+      <div class="chips" style="margin-top:10px">${y.subjects.map(s => `<span class="tag">${esc(s.name)}</span>`).join("") || '<span class="faint" style="font-size:12px">No subjects</span>'}</div></div>`).join("")}</div>
+    <div class="card"><h3>👥 Staff</h3>${d.staff.length ? `<table class="nt"><tr><th>Name</th><th>Teaches</th><th>Lectures</th><th>Average</th><th>Latest</th><th>Last lecture</th></tr>
+      ${d.staff.map(x => `<tr class="click" data-e="${esc(x.email)}"><td><b>${esc(x.name)}</b><div class="faint" style="font-size:12px">${esc(x.email)}</div></td>
+        <td>${x.subjects.length ? `<div class="chips">${x.subjects.map(s => `<span class="tag">${esc(s.name)} · ${esc(s.yearLabel)}</span>`).join("")}</div>` : '<span class="faint">none assigned</span>'}</td>
+        <td>${x.lectures}</td><td>${x.avgScore == null ? "–" : Math.round(x.avgScore)}</td><td>${x.latestScore == null ? "–" : Math.round(x.latestScore)}</td><td class="muted">${x.lastLectureAt ? when(x.lastLectureAt) : "–"}</td></tr>`).join("")}</table>`
+      : `<div class="empty">No staff in this department yet. The administrator adds them.</div>`}</div>`;
+  document.querySelectorAll("#deptBody tr.click").forEach(tr => tr.onclick = async () => { showTab("Staff"); staffSel = tr.dataset.e; await loadStaff(); });
+}
+
+/* ---------- Data tab: database, storage, backups, activity log ---------- */
+const ACT = {"login": "Signed in", "login.failed": "Wrong password", "login.refused": "Sign-in refused", "logout": "Signed out",
+  "password.changed": "Changed password", "password.reset": "Password reset", "account.created": "Account created", "account.updated": "Account edited",
+  "account.deactivated": "Account deactivated", "account.reactivated": "Account reactivated", "lectures.claimed": "Lectures filed under new account",
+  "lecture.uploaded": "Lecture uploaded", "lecture.assigned": "Lecture filed", "lecture.reanalysed": "Re-analysis started", "report.ready": "Report ready",
+  "analysis.failed": "Analysis failed", "media.cleared": "Raw files cleared", "staff.exported": "Reports exported", "backup.created": "Backup created",
+  "catalog.department_added": "Department added", "catalog.department_renamed": "Department renamed", "catalog.department_removed": "Department removed",
+  "catalog.subject_added": "Subject added", "catalog.subject_changed": "Subject edited", "catalog.subject_removed": "Subject removed",
+  "catalog.topics_added": "Topics added", "catalog.topic_removed": "Topic removed", "catalog.resource_added": "Reference uploaded",
+  "catalog.resource_removed": "Reference deleted", "catalog.option_added": "Class added", "catalog.option_removed": "Class removed",
+  "staff.subjects_set": "Subjects assigned", "lectures.linked": "Older lectures linked to subjects"};
+let auditRows = [];
+async function loadData() {
+  const body = $("dataBody");
+  const [o, bk, au, st, hl] = await Promise.all([api("/api/v1/admin/overview"), api("/api/v1/admin/backups"), api("/api/v1/admin/audit?limit=300"), api("/api/v1/staff"), api("/api/v1/admin/data-health")]).catch(() => []);
+  if (!o) { body.innerHTML = `<div class="placeholder">Could not load the data overview.</div>`; return; }
+  auditRows = au;
+  const c = o.database.counts, rows = st.staff.filter(x => x.storageBytes > 0).sort((a, b) => b.storageBytes - a.storageBytes);
+  const max = Math.max(1, st.unassigned.storageBytes, ...rows.map(x => x.storageBytes));
+  const t = (k, v) => `<tr><td>${k}</td><td style="text-align:right;font-weight:600">${v}</td></tr>`;
+  body.innerHTML = `
+   <div class="shead"><div><h2>Data and storage</h2><div class="note">Everything is kept in one database file, with each person's recordings in their own folder.</div></div></div>
+   <div class="grid g-2">
+     <div class="card"><h3>🗄 Database</h3>
+       <table class="nt">${t("Accounts", c.users)}${t("Lectures", c.lectures)}${t("Saved reports (every version)", c.reports)}${t("Signed-in devices", c.tokens)}${t("Activity entries", c.audit_log)}</table>
+       <p class="note" style="margin-top:10px">File: <code>${esc(o.database.file)}</code> · ${fmtBytes(o.database.bytes)}</p></div>
+     <div class="card"><h3>💾 Backups</h3>
+       <div class="row" style="margin-bottom:10px"><button class="primary" id="bkNow">Back up now</button>
+         <span class="note">Automatic once a day; the newest 14 are kept in <code>sessions/backups/</code>.</span></div>
+       ${bk.length ? `<table class="nt"><tr><th>Backup</th><th>Size</th><th>Taken</th><th></th></tr>
+         ${bk.slice(0, 8).map(b => `<tr><td>${esc(b.name)}</td><td class="muted">${fmtBytes(b.bytes)}</td><td class="muted">${when(b.createdAt)}</td>
+           <td><button class="ghost dl" data-n="${esc(b.name)}">Download</button></td></tr>`).join("")}</table>` : `<div class="empty">No backup yet.</div>`}</div>
+   </div>
+   <div class="grid g-2">
+     <div class="card"><h3>📁 Storage by person</h3>
+       ${rows.map(x => `<div class="stg"><span>${esc(x.name)}</span><div class="sbar"><i style="width:${Math.max(2, 100 * x.storageBytes / max)}%"></i></div><span class="muted" style="text-align:right">${fmtBytes(x.storageBytes)}</span></div>`).join("")}
+       ${st.unassigned.storageBytes ? `<div class="stg"><span>Unassigned</span><div class="sbar"><i style="width:${Math.max(2, 100 * st.unassigned.storageBytes / max)}%;background:var(--gold-ink)"></i></div><span class="muted" style="text-align:right">${fmtBytes(st.unassigned.storageBytes)}</span></div>` : ""}
+       ${rows.length || st.unassigned.storageBytes ? "" : `<div class="empty">Nothing stored yet.</div>`}
+       <p class="note" style="margin-top:10px">Total ${fmtBytes(o.storage.staffBytes)}. Open a lecture and use <b>Clear raw files</b> to free the board frames and audio; the report is kept.</p></div>
+     <div class="card"><h3>🧭 How it is organised</h3>
+       <p class="note" style="margin-top:0"><b>Database</b> (<code>boardsync.db</code>): accounts, passwords (scrambled, never stored as typed), lectures, every version of every report, and the activity log.</p>
+       <p class="note"><b>Folders</b>: <code>sessions/staff/&lt;name&gt;__&lt;id&gt;/&lt;date&gt;_&lt;lecture&gt;/</code> holds a lecture's board frames, audio, transcript and board text.</p>
+       <p class="note"><b>Accounts</b> are deactivated, never deleted, so a person's reports are never lost. <b>Re-analyse</b> adds a new report version and keeps the old ones.</p></div>
+   </div>
+   <div class="card" style="margin-bottom:16px"><div class="row"><h3 class="grow" style="margin:0">🩺 Data health</h3><button class="ghost" id="hlLink" title="Match older lectures (free-text subject and topic) to the subjects in the catalogue">Link older lectures</button></div>
+     <p class="note">Checks that every lecture maps to a teacher, subject, year, topic and reference material.</p>
+     ${hl.issues.length ? hl.issues.map(i => `<details class="hrow ${i.level}"><summary><span class="dot"></span><b>${i.count}</b> ${esc(i.message)}</summary>
+        <ul>${i.items.map(x => `<li>${esc(x)}</li>`).join("")}${i.count > i.items.length ? `<li class="faint">and ${i.count - i.items.length} more</li>` : ""}</ul></details>`).join("")
+       : `<div class="empty">✓ Everything is linked: no gaps found.</div>`}</div>
+   <div class="card"><h3>🧾 Activity log</h3>
+     <div class="row" style="margin-bottom:10px"><input id="auq" placeholder="Filter by person, action or lecture…" style="min-width:280px"><span class="note">Newest first · last ${au.length} entries</span></div>
+     <div id="auT"></div></div>`;
+  $("hlLink").onclick = async () => { try { const r = await jsend("/api/v1/admin/data-health/link"); await loadData(); if (!r.linked) alert("Nothing more could be matched without guessing."); } catch (e) { alert(e.message); } };
+  $("bkNow").onclick = async () => { $("bkNow").disabled = true; try { await jsend("/api/v1/admin/backup"); await loadData(); } catch (e) { alert(e.message); $("bkNow").disabled = false; } };
+  document.querySelectorAll("button.dl").forEach(b => b.onclick = async () => { try { await download(`/api/v1/admin/backups/${encodeURIComponent(b.dataset.n)}`, b.dataset.n); } catch (e) { alert(e.message); } });
+  $("auq").oninput = renderAudit; renderAudit();
+}
+function renderAudit() {
+  const q = ($("auq").value || "").trim().toLowerCase();
+  const rows = auditRows.filter(a => !q || [a.actor, a.action, ACT[a.action], a.target, a.detail].join(" ").toLowerCase().includes(q)).slice(0, 150);
+  $("auT").innerHTML = rows.length ? `<table class="nt logt"><tr><th>When</th><th>Who</th><th>What</th><th>About</th><th>Details</th></tr>
+    ${rows.map(a => `<tr><td class="faint" title="${new Date(a.ts).toLocaleString()}">${when(a.ts)}</td><td>${esc(a.actor || "–")}</td>
+      <td><b>${esc(ACT[a.action] || a.action)}</b></td><td class="muted">${esc(a.target)}</td><td class="muted">${esc(a.detail)}</td></tr>`).join("")}</table>`
+    : `<div class="empty">Nothing matches.</div>`;
 }
 
 if (token) start(); else $("login").classList.remove("hidden");

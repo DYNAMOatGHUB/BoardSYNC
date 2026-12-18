@@ -2,13 +2,17 @@ package com.edge.smartboard.viewmodel
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.edge.smartboard.models.LectureInfo
+import com.edge.smartboard.models.AppCatalog
+import com.edge.smartboard.models.CatalogSubject
 import com.edge.smartboard.models.RecordingState
+import com.edge.smartboard.models.UserInfo
 import com.edge.smartboard.repository.EdgeRepository
 import com.edge.smartboard.ui.capture.ScreenCaptureService
 import com.edge.smartboard.worker.UploadWorker
@@ -18,11 +22,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
+
+/** What the teacher picked from the admin's lists. Nothing is typed: every field is a drop-down choice. */
+data class RecordForm(
+    val subjectId: String = "",
+    val topicId: String = "",
+    val classRoom: String = ""
+)
 
 @HiltViewModel
 class CaptureViewModel @Inject constructor(
@@ -40,26 +54,143 @@ class CaptureViewModel @Inject constructor(
     private var pollingJob: Job? = null
     private var uploadWatchJob: Job? = null
 
-    /** Teacher / subject / topic for the next recording. Pre-filled from the logged-in account. */
-    private val _lectureInfo = MutableStateFlow(LectureInfo())
-    val lectureInfo: StateFlow<LectureInfo> = _lectureInfo.asStateFlow()
+    /** The signed-in account. Only staff may use this app; admins and heads of department use the website. */
+    val user: StateFlow<UserInfo?> = repository.currentUserFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Subjects, topics and classes the admin set up for this teacher; null until loaded. */
+    private val _catalog = MutableStateFlow<AppCatalog?>(null)
+    val catalog: StateFlow<AppCatalog?> = _catalog.asStateFlow()
+
+    private val _catalogError = MutableStateFlow<String?>(null)
+    val catalogError: StateFlow<String?> = _catalogError.asStateFlow()
+
+    private val _form = MutableStateFlow(RecordForm())
+    val form: StateFlow<RecordForm> = _form.asStateFlow()
+
+    /** Message from the password dialog (null = nothing to show). */
+    private val _passwordMessage = MutableStateFlow<String?>(null)
+    val passwordMessage: StateFlow<String?> = _passwordMessage.asStateFlow()
 
     init {
+        loadCatalog()
+    }
+
+    /** Fetches the lists (and the latest account flags, e.g. "must change password") from the server. */
+    fun loadCatalog() {
         viewModelScope.launch {
-            val user = repository.getCurrentUser()
-            if (user != null && _lectureInfo.value.teacherName.isBlank()) {
-                _lectureInfo.value = _lectureInfo.value.copy(
-                    teacherName = if (user.role == "teacher") user.name else "",
-                    subject     = user.subject.orEmpty(),
-                    department  = user.department.orEmpty()
-                )
-            }
+            _catalogError.value = null
+            repository.refreshCurrentUser()
+            repository.getCatalog().fold(
+                onSuccess = { c ->
+                    _catalog.value = c
+                    // Keep the choice if it is still valid; the only subject / class is chosen for them.
+                    val f = _form.value
+                    val sub = c.subjects.firstOrNull { it.id == f.subjectId } ?: c.subjects.singleOrNull()
+                    _form.value = RecordForm(
+                        subjectId = sub?.id.orEmpty(),
+                        topicId = sub?.topics?.firstOrNull { it.id == f.topicId }?.id.orEmpty(),
+                        classRoom = c.classrooms.firstOrNull { it == f.classRoom } ?: c.classrooms.singleOrNull().orEmpty()
+                    )
+                },
+                onFailure = { _catalogError.value = it.message ?: "Could not load your subjects" }
+            )
         }
     }
 
-    fun setLectureInfo(info: LectureInfo) {
-        _lectureInfo.value = info
+    fun selectedSubject(): CatalogSubject? = _catalog.value?.subjects?.firstOrNull { it.id == _form.value.subjectId }
+
+    fun selectSubject(id: String) {
+        val sub = _catalog.value?.subjects?.firstOrNull { it.id == id }
+        // Changing the subject clears the topic (topics belong to one subject).
+        _form.value = _form.value.copy(subjectId = id, topicId = sub?.topics?.singleOrNull()?.id.orEmpty())
     }
+
+    fun selectTopic(id: String) { _form.value = _form.value.copy(topicId = id) }
+
+    fun selectClass(name: String) { _form.value = _form.value.copy(classRoom = name) }
+
+    /** Ready to record: a subject, its topic (when it has topics) and a class (when the admin defined classes). */
+    fun isFormComplete(): Boolean {
+        val c = _catalog.value ?: return false
+        val sub = selectedSubject() ?: return false
+        val f = _form.value
+        return (sub.topics.isEmpty() || f.topicId.isNotBlank()) && (c.classrooms.isEmpty() || f.classRoom.isNotBlank())
+    }
+
+    /** The details sent with the recording. The teacher is the signed-in account; the rest comes from the lists. */
+    private fun metadataJson(): String {
+        val sub = selectedSubject()
+        val f = _form.value
+        return org.json.JSONObject().apply {
+            put("teacherName", user.value?.name.orEmpty())
+            put("subjectId", sub?.id.orEmpty())
+            put("subject", sub?.name.orEmpty())
+            put("topicId", f.topicId)
+            put("topic", sub?.topics?.firstOrNull { it.id == f.topicId }?.name.orEmpty())
+            put("classRoom", f.classRoom)
+            put("department", sub?.department.orEmpty())
+            put("year", sub?.year ?: 0)
+        }.toString()
+    }
+
+    fun changePassword(old: String, new: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val r = repository.changePassword(old, new)
+            if (r.isSuccess) repository.refreshCurrentUser()
+            _passwordMessage.value = if (r.isSuccess) null else (r.exceptionOrNull()?.message ?: "Could not change the password")
+            onDone(r.isSuccess)
+        }
+    }
+
+    fun clearPasswordMessage() { _passwordMessage.value = null }
+
+    // ── Upload an already-recorded video (or audio) instead of recording now ──
+    fun uploadRecording(uri: Uri) {
+        if (!isFormComplete()) return
+        viewModelScope.launch {
+            _uploadStatus.value = "Preparing the file..."
+            val prepared = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = appContext.contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }.orEmpty()
+                    val ext = name.substringAfterLast('.', "").lowercase().ifBlank {
+                        when {
+                            resolver.getType(uri)?.startsWith("audio/") == true -> "m4a"
+                            else -> "mp4"
+                        }
+                    }
+                    val dir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
+                    // "capture_<time>" keeps the id scheme the upload screen already follows (SID-<time>)
+                    val file = File(dir, "capture_${System.currentTimeMillis()}.$ext")
+                    resolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                    var seconds = 0L
+                    runCatching {
+                        val r = android.media.MediaMetadataRetriever()
+                        r.setDataSource(file.absolutePath)
+                        seconds = (r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000
+                        r.release()
+                    }
+                    val meta = org.json.JSONObject(metadataJson()).apply {
+                        put("source", "video_upload")
+                        put("durationSeconds", seconds)
+                        put("timestamp", System.currentTimeMillis())
+                    }.toString()
+                    file to meta
+                }
+            }
+            val (file, meta) = prepared.getOrElse {
+                _uploadStatus.value = "Could not read that file: ${it.message ?: "unknown error"}"
+                return@launch
+            }
+            val sid = UploadWorker.sessionIdFor(file.absolutePath)
+            UploadWorker.enqueue(appContext, sid, file.absolutePath, meta)
+            followUpload(sid)
+        }
+    }
+
     private var projectionData: Intent? = null
     private var projectionResultCode: Int = 0
 
@@ -82,14 +213,7 @@ class CaptureViewModel @Inject constructor(
         val intent = Intent(appContext, ScreenCaptureService::class.java).apply {
             putExtra("resultCode", projectionResultCode)
             putExtra("data", data)
-            val info = _lectureInfo.value
-            putExtra(ScreenCaptureService.EXTRA_METADATA, org.json.JSONObject().apply {
-                put("teacherName", info.teacherName.trim())
-                put("subject", info.subject.trim())
-                put("topic", info.topic.trim())
-                put("classRoom", info.classRoom.trim())
-                put("department", info.department.trim())
-            }.toString())
+            putExtra(ScreenCaptureService.EXTRA_METADATA, metadataJson())
         }
         ScreenCaptureService.savedFilePath = null   // so stopRecording() can tell when the new zip is ready
         ScreenCaptureService.lastError = null
@@ -160,7 +284,7 @@ class CaptureViewModel @Inject constructor(
                             else "Upload failed, retrying soon (attempt ${info.runAttemptCount + 1})..."
                         WorkInfo.State.RUNNING   -> "Uploading $sessionId to the server..."
                         WorkInfo.State.SUCCEEDED -> "Uploaded ${info.outputData.getString(UploadWorker.KEY_SERVER_SID) ?: sessionId}. " +
-                            "The server is analysing it; the report appears under Reports when done."
+                            "The server is now analysing the lecture."
                         WorkInfo.State.FAILED    -> "Upload failed: " +
                             (info.outputData.getString(UploadWorker.KEY_ERROR) ?: "check the server address and that the server is running")
                         WorkInfo.State.BLOCKED   -> "Upload waiting..."

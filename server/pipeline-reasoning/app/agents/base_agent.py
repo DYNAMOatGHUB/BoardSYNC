@@ -33,9 +33,11 @@ class BaseAgent(ABC):
         self.logger.info(f"Initializing ChatOllama with model={self.model_name}, temperature={self.temperature}")
 
         try:
+            # Ollama's default context window (2-4k tokens) silently cuts a long lecture transcript.
             self.llm = ChatOllama(
                 model=self.model_name,
-                temperature=self.temperature
+                temperature=self.temperature,
+                num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "16384")),
             )
         except Exception as e:
             self.logger.critical(f"Failed to initialize ChatOllama model: {e}", exc_info=True)

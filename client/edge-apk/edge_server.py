@@ -11,18 +11,26 @@ Env vars:   EDGE_PORT=8000                   port (8100-8102 belong to the AI pi
             EDGE_ORCHESTRATOR=<path>         run_session.py (auto-detected in this repo)
             EDGE_RUN_PIPELINE=0              store uploads without processing them
 
-Accounts are stored in sessions/users.json (PBKDF2-hashed passwords). On first start it is filled
-with these development accounts — change their passwords (app: Settings, or the Admin screen) or
-delete them once real accounts exist:
+Everything is stored in one SQLite database, sessions/boardsync.db (see store.py): accounts (PBKDF2-hashed
+passwords), login tokens, lectures, every version of every report, and an activity log. Board frames, audio and
+transcripts stay on disk, one folder per staff member: sessions/staff/<name>__<id>/<date>_<lecture id>/.
+Older installs (users.json, sessions_db.json, ...) are imported automatically on the first start; the old files are
+copied to sessions/_legacy_json_backup/ and never deleted.
+
+First start of a fresh install creates these development accounts (the monitor and the app tell you to change them):
   admin@edge.school   / admin123
   admin@school.edu    / admin123
   teacher@edge.school / teacher123
-Admins manage accounts in the app's Admin screen (or POST/DELETE /api/v1/users).
+Three kinds of login, all created only by an admin:
+  teacher  (staff)  signs in to the BoardSYNC app, picks a subject they teach, records or uploads a lecture
+  hod      (head of department) signs in on the website (/monitor) and reads their department's staff, reports, evaluations
+  admin    signs in on the website (/monitor): the whole dashboard, accounts, departments, subjects, reference material
+Admins manage everything in the monitor (http://<this PC>:8000/monitor).
 """
 
 from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File as FastAPIFile, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 from typing import List, Optional
 import uvicorn, datetime, secrets, hashlib, json, os, sys, shutil, subprocess, threading, zipfile, shlex, socket, time
@@ -45,38 +53,48 @@ ORCHESTRATOR = os.getenv(
     os.path.abspath(os.path.join(HERE, "..", "..", "server", "orchestrator", "run_session.py")),
 )
 RUN_PIPELINE = os.getenv("EDGE_RUN_PIPELINE", "1") != "0"
-DB_FILE = os.path.join(SESSIONS_DIR, "sessions_db.json")
 os.makedirs(SESSIONS_DIR, exist_ok=True)
+sys.path.insert(0, HERE)
+from store import Store, norm_name, now_ms as _now_ms     # noqa: E402  (store.py sits next to this file)
+from catalog import Catalog, CatalogError, YEAR_LABELS                  # noqa: E402
+import extract                                             # noqa: E402
 
-# ── Users / tokens ───────────────────────────────────────────────
-# Tokens are saved to disk: the app stays logged in, so if they lived only in memory every
-# request after a server restart failed with 401 while the app still looked logged in.
-TOKENS_FILE = os.path.join(SESSIONS_DIR, "tokens.json")
+STORE = Store(SESSIONS_DIR)
+CATALOG = Catalog(STORE)
 
 
-def _load_tokens() -> dict:
+def _link_lectures(actor: str = "system"):
+    """Older lectures (free-text subject / topic) join the catalogue as soon as it can identify them."""
     try:
-        with open(TOKENS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+        n = CATALOG.link_lectures()
+    except Exception as exc:
+        print(f"[CATALOG] linking lectures failed: {exc}")
+        return 0
+    if n:
+        STORE.log(actor, "lectures.linked", "", f"{n} lecture(s) matched to a subject in the catalogue")
+    return n
 
 
-TOKENS: dict[str, dict] = _load_tokens()
+def _seed_departments():
+    """Once: the departments already typed into existing staff accounts become entries of the departments list."""
+    if STORE.get_meta("departments_seeded"):
+        return
+    for u in STORE.list_users(include_inactive=True):
+        if u["role"] != "admin" and u["department"].strip() and u["email"] != "teacher@edge.school":   # not the demo login
+            try:
+                CATALOG.add_department(u["department"])
+            except CatalogError:
+                pass
+    STORE.set_meta("departments_seeded", "1")
 
 
-def _save_tokens():
-    tmp = TOKENS_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(TOKENS, f)
-    os.replace(tmp, TOKENS_FILE)
+CATALOG_YEARS = [{"year": y, "label": l} for y, l in YEAR_LABELS.items()]
+REFERENCE_RUNNER = os.getenv(
+    "EDGE_REFERENCE_RUNNER",
+    os.path.abspath(os.path.join(HERE, "..", "..", "server", "orchestrator", "run_reference.py")))
 
 
-USERS_FILE = os.path.join(SESSIONS_DIR, "users.json")
-NOTIF_STATE_FILE = os.path.join(SESSIONS_DIR, "notifications_read.json")
-_users_lock = threading.Lock()
-
-
+# ── Passwords ────────────────────────────────────────────────────
 def hash_pw(pw: str, salt: Optional[str] = None) -> str:
     """PBKDF2-SHA256 with a per-user salt, stored as pbkdf2$<iterations>$<salt>$<hash>."""
     salt = salt or secrets.token_hex(16)
@@ -93,99 +111,86 @@ def check_pw(pw: str, stored: str) -> bool:
 
 
 def _public_user(u: dict) -> dict:
-    return {k: u.get(k, "") for k in ("id", "name", "email", "school", "role", "department", "subject")}
+    return {k: u.get(k) or "" for k in ("id", "name", "email", "school", "role", "department", "subject")}
 
 
-def _default_users() -> dict:
+DEFAULT_LOGINS = {"admin@edge.school": "admin123", "admin@school.edu": "admin123", "teacher@edge.school": "teacher123"}
+
+
+def _seed_users() -> list:
     seed = [
-        ("usr-001", "Admin User", "admin@edge.school", "admin", "admin123", "", ""),
-        ("usr-003", "Admin User", "admin@school.edu", "admin", "admin123", "", ""),
-        ("usr-002", "Dr. Smith", "teacher@edge.school", "teacher", "teacher123", "Science", "Physics"),
+        ("usr-001", "Admin User", "admin@edge.school", "admin", "", ""),
+        ("usr-003", "Admin User", "admin@school.edu", "admin", "", ""),
+        ("usr-002", "Dr. Smith", "teacher@edge.school", "teacher", "Science", "Physics"),
     ]
-    return {email: {"id": uid, "name": name, "email": email, "school": "Edge Academy", "role": role,
-                    "department": dept, "subject": subj, "hashed_password": hash_pw(pw)}
-            for uid, name, email, role, pw, dept, subj in seed}
+    return [{"id": uid, "name": name, "email": email, "role": role, "school": "Edge Academy", "department": dept,
+             "subject": subj, "password_hash": hash_pw(DEFAULT_LOGINS[email])}
+            for uid, name, email, role, dept, subj in seed]
 
 
-def _load_users() -> dict:
-    if os.path.exists(USERS_FILE):
-        try:
-            with open(USERS_FILE, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as exc:
-            print(f"[USERS] could not read {USERS_FILE}: {exc}; using the default accounts")
-    return _default_users()
+# ── First start: import the old JSON files, file lectures under their teacher ──
+_imported = STORE.import_legacy(_seed_users)
+if _imported.get("imported"):
+    print(f"[STORE] imported old data: {_imported['users']} accounts, {_imported['lectures']} lectures, "
+          f"{_imported['tokens']} logins; skipped: {_imported['skipped'] or 'none'}")
+_moved = STORE.organise_folders()
+if _moved:
+    print(f"[STORE] filed {_moved} lecture folders under their staff member (sessions/staff/...)")
 
 
-def _save_users():
-    with _users_lock:
-        tmp = USERS_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(USERS, f, indent=2)
-        os.replace(tmp, USERS_FILE)
+def _flag_default_passwords():
+    """Accounts still using a built-in password are told to change it."""
+    for email, pw in DEFAULT_LOGINS.items():
+        u = STORE.user_by_email(email)
+        if u and u["active"] and not u["must_change_password"] and check_pw(pw, u["password_hash"]):
+            STORE.update_user(u["id"], must_change_password=True)
 
 
-USERS: dict[str, dict] = _load_users()
-if not os.path.exists(USERS_FILE):
-    _save_users()
-
-# ── Sessions, persisted to disk so a restart keeps them ─────────
-_db_lock = threading.Lock()
+_flag_default_passwords()
+_seed_departments()
+_link_lectures()
+STORE.purge_expired_tokens()
 
 
-def _load_db() -> list:
-    if os.path.exists(DB_FILE):
-        try:
-            with open(DB_FILE, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return []
+# ── Sign-in throttling: 5 wrong passwords for one email lock it for 5 minutes ──
+_LOGIN_FAILS: dict = {}
+_LOGIN_LOCK = threading.Lock()
 
 
-SESSIONS_DB: list[dict] = _load_db()
+def _login_wait(email: str) -> int:
+    now = time.time()
+    with _LOGIN_LOCK:
+        recent = [t for t in _LOGIN_FAILS.get(email, []) if now - t < 300]
+        _LOGIN_FAILS[email] = recent
+        return int(300 - (now - recent[0])) + 1 if len(recent) >= 5 else 0
 
 
-def _save_db():
-    with _db_lock:
-        tmp = DB_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(SESSIONS_DB, f, indent=2)
-        os.replace(tmp, DB_FILE)
+def _login_failed(email: str):
+    with _LOGIN_LOCK:
+        _LOGIN_FAILS.setdefault(email, []).append(time.time())
 
 
+def _client_ip(request: Optional[Request]) -> str:
+    return request.client.host if request is not None and request.client else ""
+
+
+# ── Lectures ─────────────────────────────────────────────────────
 def _find_session(session_id: str) -> Optional[dict]:
-    for s in SESSIONS_DB:
-        if s["sessionId"] == session_id:
-            return s
-    return None
+    return STORE.get_lecture(session_id)
 
 
 def _recover_interrupted():
     """Sessions left PROCESSING by a previous run of this server can no longer finish."""
-    changed = False
-    for s in SESSIONS_DB:
-        if s.get("status") == "PROCESSING":
-            done = os.path.exists(os.path.join(SESSIONS_DIR, s["sessionId"], "evaluation_report.json"))
-            s["status"] = "COMPLETED" if done else "FAILED"
-            changed = True
-    if changed:
-        _save_db()
-
-
-def _now_ms() -> int:
-    return int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+    for s in STORE.list_lectures():
+        if s["status"] == "PROCESSING":
+            done = os.path.exists(os.path.join(_session_dir(s["sessionId"]), "evaluation_report.json"))
+            STORE.update_lecture(s["sessionId"], status="COMPLETED" if done else "FAILED")
 
 
 def get_current_user(authorization: str = Header(...)):
-    token = authorization.replace("Bearer ", "").strip()
-    if token not in TOKENS:
+    user = STORE.user_for_token(authorization.replace("Bearer ", "").strip())
+    if user is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    user = TOKENS[token]
-    if user.get("email") not in USERS:          # account was deleted
-        TOKENS.pop(token, None)
-        _save_tokens()
-        raise HTTPException(status_code=401, detail="Account no longer exists")
     return user
 
 
@@ -195,18 +200,59 @@ def require_admin(user=Depends(get_current_user)):
     return user
 
 
+def require_admin_or_hod(user=Depends(get_current_user)):
+    if user.get("role") not in ("admin", "hod"):
+        raise HTTPException(status_code=403, detail="Admins and heads of department only")
+    return user
+
+
+def _in_scope(user: dict, acct: dict) -> bool:
+    """May this person open this account's reports? Admins: anyone. HODs: staff of their department. Staff: themselves."""
+    if user.get("role") == "admin" or acct["id"] == user["id"]:
+        return True
+    return (user.get("role") == "hod" and acct["role"] == "teacher" and bool(user.get("department"))
+            and acct["department"].strip().lower() == user["department"].strip().lower())
+
+
 def _visible(user: dict) -> list:
-    """Admins see every session; a teacher sees the sessions they recorded or that are filed under their name."""
-    if user.get("role") == "admin":
-        return SESSIONS_DB
-    return [s for s in SESSIONS_DB
-            if s.get("uploadedBy") == user.get("email") or s.get("teacherName") == user.get("name")]
+    """Admins see every lecture; a HOD their department's; staff their own (and ones they uploaded that no account owns yet)."""
+    return STORE.list_lectures(user)
+
+
+def _lecture_or_404(user: dict, session_id: str) -> dict:
+    s = STORE.visible_lecture(user, session_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return s
+
+
+def _resolve_owner(uploader: dict, teacher_name: str = "", teacher_email: str = "", teacher_id: str = "") -> Optional[dict]:
+    """Which staff account a new lecture belongs to: the teacher named on the lecture (by email, id or
+    name), else the teacher who recorded it. A board signed in as admin with an unknown name leaves it
+    unassigned; an admin files it later in the monitor's Staff tab."""
+    if teacher_email:
+        u = STORE.user_by_email(teacher_email)
+        if u and u["active"]:
+            return u
+    if teacher_id:
+        u = STORE.user_by_id(teacher_id)
+        if u and u["active"]:
+            return u
+    key = norm_name(teacher_name)
+    if key:
+        matches = [u for u in STORE.list_users() if norm_name(u["name"]) == key]
+        if any(u["id"] == uploader["id"] for u in matches):
+            return uploader
+        if len(matches) == 1:
+            return matches[0]
+    return uploader if uploader.get("role") == "teacher" else None
 
 
 # ── Pipeline runner ──────────────────────────────────────────────
 
 def _session_dir(session_id: str) -> str:
-    return os.path.join(SESSIONS_DIR, session_id)
+    """This lecture's folder inside its staff member's folder (sessions/staff/<name>__<id>/<date>_<lecture>/)."""
+    return STORE.lecture_folder(session_id) or os.path.join(SESSIONS_DIR, session_id)
 
 
 def _read_json(path: str):
@@ -226,8 +272,13 @@ def _run_pipeline(session_id: str):
     cmd = [sys.executable, ORCHESTRATOR, "--session-dir", sdir,
            "--faculty", s.get("teacherName") or "Unknown Faculty",
            "--subject", s.get("subject") or "Unknown Subject"]
-    if s.get("topic"):
-        cmd += ["--topic", s["topic"]]
+    try:
+        topics = _prepare_reference(s, sdir)
+    except Exception as exc:                       # never let the reference stop the analysis
+        print(f"[PIPELINE] {session_id}: reference material not prepared: {exc}")
+        topics = [s["topic"]] if s.get("topic") else []
+    for t in topics:
+        cmd += ["--topic", t]
     print(f"[PIPELINE] {session_id}: {' '.join(shlex.quote(c) for c in cmd)}")
     try:
         with open(os.path.join(sdir, "orchestrator.log"), "a", encoding="utf-8") as log:
@@ -236,11 +287,45 @@ def _run_pipeline(session_id: str):
         print(f"[PIPELINE] {session_id}: could not start orchestrator: {exc}")
         rc = -1
     report = _build_report(session_id)
-    s["status"] = "COMPLETED" if (rc == 0 and report) else "FAILED"
-    s["score"] = report["overallScore"] if report else None
-    s["finishedAt"] = _now_ms()
-    _save_db()
-    print(f"[PIPELINE] {session_id}: finished with status {s['status']}")
+    ok = rc == 0 and bool(report)
+    if ok:
+        _persist_report(session_id, report)
+    STORE.update_lecture(session_id, status="COMPLETED" if ok else "FAILED",
+                         score=report["overallScore"] if report else None, finishedAt=_now_ms())
+    STORE.log("system", "report.ready" if ok else "analysis.failed", session_id,
+              f"score {report['overallScore']}" if ok else f"orchestrator exit code {rc}")
+    print(f"[PIPELINE] {session_id}: finished with status {'COMPLETED' if ok else 'FAILED'}")
+
+
+def _prepare_reference(s: dict, sdir: str) -> list:
+    """
+    Copies the subject's reference text into this lecture's folder (reference/) so the AI can compare the
+    lecture with it, and records which resources were used. Returns the topics the lecture should cover:
+    the chosen topic, or every topic of the subject.
+    """
+    refdir = os.path.join(sdir, "reference")
+    shutil.rmtree(refdir, ignore_errors=True)
+    sub = CATALOG.get_subject(s["subjectId"]) if s.get("subjectId") else None
+    if sub is None and s.get("subject"):
+        sub = CATALOG.subject_by_name(s["subject"])
+    topic_id = s.get("topicId") or None
+    topics = [s["topic"]] if s.get("topic") else []
+    if sub is None:
+        return topics
+    if not topics:
+        topics = [t["name"] for t in sub["topics"]]
+    os.makedirs(refdir, exist_ok=True)
+    used = []
+    for r in CATALOG.ready_resources(sub["id"], topic_id):
+        files = CATALOG.resource_files(r["id"])
+        if files and os.path.exists(files["text"]):
+            shutil.copyfile(files["text"], os.path.join(refdir, r["id"] + ".txt"))
+            used.append({"id": r["id"], "title": r["title"], "kind": r["kind"], "chars": r["textChars"],
+                         "topic": next((t["name"] for t in sub["topics"] if t["id"] == r["topicId"]), "")})
+    with open(os.path.join(refdir, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump({"subjectId": sub["id"], "subject": sub["name"], "topic": s.get("topic") or "",
+                   "topics": topics, "resources": used}, f, indent=2)
+    return topics
 
 
 def _start_pipeline(session_id: str):
@@ -252,23 +337,16 @@ def _start_pipeline(session_id: str):
     threading.Thread(target=_run_pipeline, args=(session_id,), daemon=True).start()
 
 
-def _register_session(session_id: str, teacher_name: str, subject: str, **extra) -> dict:
-    entry = {
-        "sessionId": session_id,
-        "teacherName": teacher_name,
-        "subject": subject,
-        "classRoom": extra.pop("classRoom", ""),
-        "department": extra.pop("department", ""),
-        "date": _now_ms(),
-        "durationSeconds": extra.pop("durationSeconds", 0),
-        "imageCount": extra.pop("imageCount", 0),
-        "status": "PROCESSING" if RUN_PIPELINE else "UPLOADED",
-        "score": None,
-    }
-    entry.update(extra)
-    SESSIONS_DB.append(entry)
-    _save_db()
-    return entry
+def _register_session(session_id: str, teacher_name: str, subject: str, folder: str, owner: Optional[dict], **extra) -> dict:
+    return STORE.add_lecture(
+        session_id, folder, owner["id"] if owner else None,
+        teacherName=teacher_name, subject=subject, date=_now_ms(),
+        status="PROCESSING" if RUN_PIPELINE else "UPLOADED", **extra)
+
+
+def _persist_report(session_id: str, report: dict):
+    """Saves the finished report (and the AI's full evaluation) in the database as a new version."""
+    STORE.save_report(session_id, report, _read_json(os.path.join(_session_dir(session_id), "evaluation_report.json")))
 
 
 # ── Reports: map the pipeline's evaluation_report.json to the app's Report model ──
@@ -304,6 +382,12 @@ def _speaking_time_pct(session_id: str) -> float:
 def _build_report(session_id: str) -> Optional[dict]:
     ev = _read_json(os.path.join(_session_dir(session_id), "evaluation_report.json"))
     if not ev:
+        # The file is gone (media cleaned up or moved): the database still has the last saved report.
+        s = _find_session(session_id)
+        if s and s["status"] == "COMPLETED":
+            saved = STORE.latest_report(session_id)
+            if saved:
+                return saved["report"]
         return None
 
     if "report" in ev:   # 7-agent LangGraph output (app/run_session_eval.py)
@@ -350,21 +434,59 @@ def _build_report(session_id: str) -> Optional[dict]:
 
 
 _recover_interrupted()
-for _s in SESSIONS_DB:              # fill in scores for sessions that finished while we were down
-    if _s.get("status") == "COMPLETED" and _s.get("score") is None:
+for _s in STORE.list_lectures():     # finished while we were down, or reports from before the database existed
+    if _s["status"] == "COMPLETED":
         _r = _build_report(_s["sessionId"])
-        _s["score"] = _r["overallScore"] if _r else None
+        if _r and _s["score"] is None:
+            STORE.update_lecture(_s["sessionId"], score=_r["overallScore"])
+        if _r and not STORE.has_report(_s["sessionId"]):
+            _persist_report(_s["sessionId"], _r)
 
 
 # ── Request models ───────────────────────────────────────────────
 class LoginRequest(BaseModel):
     email: str
     password: str
+    client: Optional[str] = None             # "app" (board) or "web" (monitor); older apps send nothing
 
 
 class ChangePasswordRequest(BaseModel):
     old_password: str
     new_password: str
+
+
+ROLES = ("teacher", "hod", "admin")
+
+
+def _check_department(role: str, department: str) -> str:
+    """Staff and HODs belong to a department from the admin's list (any text while no list exists yet)."""
+    department = (department or "").strip()
+    if role == "admin":
+        return department
+    if CATALOG.department_names():
+        try:
+            return CATALOG.canonical_department(department)
+        except CatalogError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if role == "hod" and not department:
+        raise HTTPException(status_code=400, detail="A head of department needs a department")
+    return department
+
+
+class UpdateUserRequest(BaseModel):
+    name: Optional[str] = None
+    role: Optional[str] = None
+    department: Optional[str] = None
+    subject: Optional[str] = None
+    school: Optional[str] = None
+
+
+class ResetPasswordRequest(BaseModel):
+    new_password: Optional[str] = None       # leave empty to get a generated temporary password
+
+
+class AssignRequest(BaseModel):
+    email: str = ""                          # staff account to file the lecture under; empty = unassigned
 
 
 class CreateUserRequest(BaseModel):
@@ -380,48 +502,73 @@ class CreateUserRequest(BaseModel):
 # ── Auth ─────────────────────────────────────────────────────────
 @app.post("/login")
 @app.post("/api/v1/auth/login")          # path the Android app uses
-def login(body: LoginRequest):
-    user = USERS.get(body.email.strip().lower()) or USERS.get(body.email)
-    if not user or not check_pw(body.password, user["hashed_password"]):
+def login(body: LoginRequest, request: Request):
+    email, ip = body.email.strip().lower(), _client_ip(request)
+    wait = _login_wait(email)
+    if wait:
+        raise HTTPException(status_code=429, detail=f"Too many wrong passwords. Try again in {wait} seconds.")
+    user = STORE.user_by_email(email)
+    if not user or not check_pw(body.password, user["password_hash"]):
+        _login_failed(email)
+        STORE.log(email, "login.failed", detail="wrong email or password", ip=ip)
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    if not user["hashed_password"].startswith("pbkdf2$"):      # upgrade an old hash on login
-        user["hashed_password"] = hash_pw(body.password)
-        _save_users()
-
-    token = secrets.token_hex(32)
-    TOKENS[token] = _public_user(user)
-    _save_tokens()
-    return {"access_token": token, "token_type": "bearer", "user": _public_user(user)}
+    if not user["active"]:
+        STORE.log(email, "login.refused", detail="account deactivated", ip=ip)
+        raise HTTPException(status_code=403, detail="This account has been deactivated. Ask an admin.")
+    if body.client == "app" and user["role"] != "teacher":
+        STORE.log(email, "login.refused", detail=f"{user['role']} tried the app", ip=ip)
+        raise HTTPException(status_code=403, detail="The app is for staff. Admins and heads of department sign in "
+                            "on the website.")
+    if body.client == "web" and user["role"] == "teacher":
+        STORE.log(email, "login.refused", detail="staff tried the website", ip=ip)
+        raise HTTPException(status_code=403, detail="Staff sign in with the BoardSYNC app. "
+                            "The website is for heads of department and admins.")
+    if not user["password_hash"].startswith("pbkdf2$"):      # upgrade an old hash on login
+        STORE.update_user(user["id"], password_hash=hash_pw(body.password))
+    STORE.update_user(user["id"], last_login_at=_now_ms())
+    token = STORE.create_token(user["id"], device=request.headers.get("user-agent", ""))
+    STORE.log(email, "login", detail=request.headers.get("user-agent", "")[:80], ip=ip)
+    return {"access_token": token, "token_type": "bearer", "user": _public_user(user),
+            "mustChangePassword": user["must_change_password"]}
 
 
 @app.post("/api/v1/auth/logout")
-def logout(authorization: str = Header(...)):
-    TOKENS.pop(authorization.replace("Bearer ", "").strip(), None)
-    _save_tokens()
+def logout(request: Request, authorization: str = Header(...)):
+    raw = authorization.replace("Bearer ", "").strip()
+    u = STORE.user_for_token(raw)
+    STORE.delete_token(raw)
+    if u:
+        STORE.log(u["email"], "logout", ip=_client_ip(request))
     return {"success": True}
 
 
 @app.get("/api/v1/auth/me")
 def me(user=Depends(get_current_user)):
-    return _public_user(USERS[user["email"]])
+    return {**_public_user(user), "mustChangePassword": user["must_change_password"]}
 
 
 @app.post("/api/v1/auth/change-password")
 def change_password(body: ChangePasswordRequest, user=Depends(get_current_user)):
-    account = USERS[user["email"]]
-    if not check_pw(body.old_password, account["hashed_password"]):
+    if not check_pw(body.old_password, user["password_hash"]):
         raise HTTPException(status_code=400, detail="Current password is wrong")
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
-    account["hashed_password"] = hash_pw(body.new_password)
-    _save_users()
+    STORE.update_user(user["id"], password_hash=hash_pw(body.new_password), must_change_password=False)
+    STORE.log(user["email"], "password.changed")
     return {"success": True, "message": "Password changed"}
 
 
 # ── Accounts (admin) ─────────────────────────────────────────────
+def _account_or_404(email: str) -> dict:
+    u = STORE.user_by_email(email)
+    if u is None:
+        raise HTTPException(status_code=404, detail="No such account")
+    return u
+
+
 @app.get("/api/v1/users")
 def list_users(user=Depends(require_admin)):
-    return sorted((_public_user(u) for u in USERS.values()), key=lambda u: (u["role"], u["name"]))
+    return [_public_user(u) for u in STORE.list_users()]
 
 
 @app.post("/api/v1/users")
@@ -429,39 +576,281 @@ def create_user(body: CreateUserRequest, user=Depends(require_admin)):
     email = body.email.strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=400, detail="Enter a valid email")
-    if email in USERS:
-        raise HTTPException(status_code=409, detail="An account with this email already exists")
-    if body.role not in ("teacher", "admin"):
-        raise HTTPException(status_code=400, detail="Role must be teacher or admin")
+    if body.role not in ROLES:
+        raise HTTPException(status_code=400, detail="Role must be teacher (staff), hod or admin")
+    department = _check_department(body.role, body.department)
     if len(body.password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
     if not body.name.strip():
         raise HTTPException(status_code=400, detail="Enter a name")
-    USERS[email] = {
-        "id": f"usr-{secrets.token_hex(3)}", "name": body.name.strip(), "email": email,
-        "school": body.school or user.get("school", ""), "role": body.role,
-        "department": body.department or "", "subject": body.subject or "",
-        "hashed_password": hash_pw(body.password),
-    }
-    _save_users()
-    return _public_user(USERS[email])
+    existing = STORE.user_by_email(email)
+    if existing and existing["active"]:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    if existing:       # a deactivated account comes back with its old lectures and reports
+        acct = STORE.update_user(existing["id"], name=body.name.strip(), role=body.role, active=True,
+                                 department=department, subject=body.subject or "",
+                                 school=body.school or user.get("school", ""), password_hash=hash_pw(body.password),
+                                 must_change_password=True, deactivated_at=None)
+        STORE.log(user["email"], "account.reactivated", email)
+    else:
+        acct = STORE.create_user(body.name, email, hash_pw(body.password), body.role,
+                                 body.school or user.get("school", ""), department, body.subject or "",
+                                 must_change=True)
+        STORE.log(user["email"], "account.created", email, f"role {body.role}")
+    claimed = STORE.claim_unassigned_for(acct) if acct["role"] == "teacher" else []
+    if claimed:
+        STORE.log(user["email"], "lectures.claimed", email, f"{len(claimed)} unassigned lectures filed under {acct['name']}")
+    return {**_public_user(acct), "claimedLectures": len(claimed)}
+
+
+@app.patch("/api/v1/users/{email}")
+def update_user(email: str, body: UpdateUserRequest, user=Depends(require_admin)):
+    acct = _account_or_404(email)
+    fields = {k: v.strip() for k, v in (("name", body.name), ("department", body.department),
+                                         ("subject", body.subject), ("school", body.school)) if v is not None}
+    if "name" in fields and not fields["name"]:
+        raise HTTPException(status_code=400, detail="Enter a name")
+    new_role = body.role if body.role is not None else acct["role"]
+    if body.role is not None or "department" in fields:
+        fields["department"] = _check_department(new_role, fields.get("department", acct["department"]))
+    if body.role is not None:
+        if body.role not in ROLES:
+            raise HTTPException(status_code=400, detail="Role must be teacher (staff), hod or admin")
+        if acct["role"] == "admin" and body.role != "admin" and acct["active"] and STORE.count_active_admins() <= 1:
+            raise HTTPException(status_code=400, detail="Cannot demote the last admin")
+        fields["role"] = body.role
+    updated = STORE.update_user(acct["id"], **fields)
+    STORE.log(user["email"], "account.updated", acct["email"], ", ".join(fields) or "no changes")
+    return _public_user(updated)
 
 
 @app.delete("/api/v1/users/{email}")
 def delete_user(email: str, user=Depends(require_admin)):
-    email = email.strip().lower()
-    if email == user["email"]:
+    """Deactivates the account: it can no longer sign in, but its lectures and reports are kept."""
+    acct = _account_or_404(email)
+    if acct["email"] == user["email"]:
         raise HTTPException(status_code=400, detail="You cannot delete your own account")
-    if email not in USERS:
-        raise HTTPException(status_code=404, detail="No such account")
-    if USERS[email]["role"] == "admin" and sum(u["role"] == "admin" for u in USERS.values()) <= 1:
+    if acct["role"] == "admin" and acct["active"] and STORE.count_active_admins() <= 1:
         raise HTTPException(status_code=400, detail="Cannot delete the last admin")
-    del USERS[email]
-    _save_users()
-    for tok in [t for t, u in TOKENS.items() if u.get("email") == email]:
-        TOKENS.pop(tok, None)
-    _save_tokens()
+    STORE.update_user(acct["id"], active=False, deactivated_at=_now_ms())
+    STORE.delete_user_tokens(acct["id"])
+    STORE.log(user["email"], "account.deactivated", acct["email"])
     return {"success": True}
+
+
+@app.post("/api/v1/users/{email}/activate")
+def activate_user(email: str, user=Depends(require_admin)):
+    acct = _account_or_404(email)
+    STORE.update_user(acct["id"], active=True, deactivated_at=None)
+    STORE.log(user["email"], "account.reactivated", acct["email"])
+    return {"success": True}
+
+
+@app.post("/api/v1/users/{email}/reset-password")
+def reset_password(email: str, body: ResetPasswordRequest, user=Depends(require_admin)):
+    acct = _account_or_404(email)
+    generated = not body.new_password
+    new_pw = body.new_password or secrets.token_urlsafe(7)
+    if len(new_pw) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    STORE.update_user(acct["id"], password_hash=hash_pw(new_pw), must_change_password=True)
+    STORE.delete_user_tokens(acct["id"])          # signs them out everywhere
+    STORE.log(user["email"], "password.reset", acct["email"])
+    return {"success": True, "temporaryPassword": new_pw if generated else None}
+
+
+# ── Staff: each person's lectures and reports, kept separately ────
+def _staff_stats(acct: dict) -> dict:
+    return next((x for x in STORE.staff_summaries() if x["id"] == acct["id"]), {})
+
+
+def _assignments(acct_id: str) -> list:
+    return [{"id": s["id"], "name": s["name"], "department": s["department"], "year": s["year"],
+             "yearLabel": s["yearLabel"], "active": s["active"]} for s in CATALOG.staff_assignments(acct_id)]
+
+
+@app.get("/api/v1/staff")
+def staff_overview(user=Depends(require_admin_or_hod)):
+    """Every account with its lecture numbers, folder size and the subjects (department + year) it teaches, plus the
+    unassigned pile. A HOD gets only their department's staff."""
+    rows = STORE.staff_summaries()
+    if user["role"] == "hod":
+        dept = (user["department"] or "-").strip().lower()
+        rows = [r for r in rows if r["role"] == "teacher" and r["department"].strip().lower() == dept]
+    for r in rows:
+        r["subjects"] = _assignments(r["id"]) if r["role"] == "teacher" else []
+    return {"staff": rows, "unassigned": STORE.unassigned_summary() if user["role"] == "admin" else None}
+
+
+def _staff_for(user: dict, email: str) -> dict:
+    acct = _account_or_404(email)
+    if not _in_scope(user, acct):
+        raise HTTPException(status_code=403, detail="You can only open your own reports" if user["role"] == "teacher"
+                            else "That person is not in your department")
+    return acct
+
+
+@app.get("/api/v1/staff/{email}")
+def staff_detail(email: str, user=Depends(get_current_user)):
+    acct = _staff_for(user, email)
+    lectures = STORE.list_lectures(owner_id=acct["id"])
+    for s in lectures:
+        s["reportCount"] = len(STORE.report_versions(s["sessionId"]))
+    series = [{"sessionId": s["sessionId"], "date": s["date"], "score": s["score"], "subject": s["subject"]}
+              for s in reversed(lectures) if s["score"] is not None]
+    return {"profile": _staff_stats(acct), "lectures": lectures, "scoreSeries": series,
+            "subjectIds": CATALOG.staff_subject_ids(acct["id"]), "subjects": _assignments(acct["id"])}
+
+
+@app.get("/api/v1/staff/{email}/export")
+def staff_export(email: str, user=Depends(get_current_user)):
+    """A zip with one staff member's reports: summary table, every report, transcripts and board text (no raw media)."""
+    import csv, io
+    acct = _staff_for(user, email)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("staff.json", json.dumps(_staff_stats(acct), indent=2))
+        rows = io.StringIO()
+        w = csv.writer(rows)
+        w.writerow(["lecture", "date", "subject", "topic", "class", "status", "score", "duration_s", "board_frames"])
+        for item in STORE.reports_for_owner(acct["id"]):
+            s = item["lecture"]
+            day = datetime.datetime.fromtimestamp(s["date"] / 1000).strftime("%Y-%m-%d")
+            w.writerow([s["sessionId"], day, s["subject"], s["topic"], s["classRoom"], s["status"],
+                        s["score"], s["durationSeconds"], s["imageCount"]])
+            base = f"lectures/{day}_{s['sessionId']}/"
+            if item["report"]:
+                z.writestr(base + "report.json", json.dumps(item["report"]["report"], indent=2))
+                if item["report"]["evaluation"] is not None:
+                    z.writestr(base + "evaluation_report.json", json.dumps(item["report"]["evaluation"], indent=2))
+            folder = _session_dir(s["sessionId"])
+            for name in ("transcript.json", "smartboard_context.md", "metadata.json"):
+                if os.path.exists(os.path.join(folder, name)):
+                    z.write(os.path.join(folder, name), base + name)
+        z.writestr("lectures.csv", rows.getvalue())
+    STORE.log(user["email"], "staff.exported", acct["email"])
+    fname = f"reports-{acct['folder'].split('__')[0]}-{datetime.datetime.now():%Y%m%d}.zip"
+    return Response(content=buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@app.post("/api/v1/lectures/{session_id}/assign")
+def assign_lecture(session_id: str, body: AssignRequest, user=Depends(require_admin)):
+    """Files a lecture under a staff member (moves its folder into theirs); empty email = unassigned."""
+    if STORE.get_lecture(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    owner = None
+    if body.email.strip():
+        owner = _account_or_404(body.email)
+        if not owner["active"]:
+            raise HTTPException(status_code=400, detail="That account is deactivated")
+    STORE.set_lecture_owner(session_id, owner)
+    STORE.log(user["email"], "lecture.assigned", session_id, owner["email"] if owner else "unassigned")
+    return {"success": True, "lecture": STORE.get_lecture(session_id)}
+
+
+MEDIA_NAMES = ("audio.wav", "audio.m4a", "audio.mp3", "normalized_audio.wav", "upload.zip")
+
+
+def _clear_media(session_id: str) -> int:
+    """Deletes the big raw files (board frames, audio, video); the report, transcript and board text stay."""
+    sdir, freed = _session_dir(session_id), 0
+    targets = [os.path.join(sdir, n) for n in MEDIA_NAMES]
+    try:
+        targets += [os.path.join(sdir, n) for n in os.listdir(sdir) if n.lower().endswith((".mp4", ".mkv", ".webm", ".mov"))]
+    except OSError:
+        pass
+    for t in targets:
+        try:
+            freed += os.path.getsize(t)
+            os.remove(t)
+        except OSError:
+            pass
+    frames = os.path.join(sdir, "frames")
+    if os.path.isdir(frames):
+        for f in os.listdir(frames):
+            try:
+                freed += os.path.getsize(os.path.join(frames, f))
+            except OSError:
+                pass
+        shutil.rmtree(frames, ignore_errors=True)
+    STORE.update_lecture(session_id, mediaClearedAt=_now_ms())
+    return freed
+
+
+@app.post("/api/v1/lectures/{session_id}/clear-media")
+def clear_media(session_id: str, user=Depends(require_admin)):
+    s = STORE.get_lecture(session_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if s["status"] != "COMPLETED":
+        raise HTTPException(status_code=409, detail="Only analysed lectures can be cleaned: the raw files are what the analysis needs")
+    freed = _clear_media(session_id)
+    STORE.log(user["email"], "media.cleared", session_id, f"{freed} bytes freed")
+    return {"success": True, "freedBytes": freed}
+
+
+KEEP_MEDIA_DAYS = int(os.getenv("EDGE_KEEP_MEDIA_DAYS", "0"))      # 0 = keep raw files forever
+if KEEP_MEDIA_DAYS > 0:
+    _cutoff = _now_ms() - KEEP_MEDIA_DAYS * 86_400_000
+    for _s in STORE.list_lectures():
+        if _s["status"] == "COMPLETED" and not _s["mediaCleared"] and _s["date"] < _cutoff:
+            _freed = _clear_media(_s["sessionId"])
+            STORE.log("system", "media.cleared", _s["sessionId"], f"older than {KEEP_MEDIA_DAYS} days, {_freed} bytes freed")
+
+
+# ── Data management (admin): database numbers, activity log, backups ──
+@app.get("/api/v1/admin/overview")
+def admin_overview(user=Depends(require_admin)):
+    d = STORE.overview()
+    subs = CATALOG.list_subjects(include_inactive=True)
+    d["catalog"] = {"subjects": len(subs), "resources": sum(x["resourceCount"] for x in subs),
+                    "resourcesReady": sum(x["resourcesReady"] for x in subs)}
+    return d
+
+
+@app.get("/api/v1/admin/audit")
+def admin_audit(limit: int = 200, actor: Optional[str] = None, user=Depends(require_admin)):
+    return STORE.recent_audit(limit, actor)
+
+
+@app.post("/api/v1/admin/backup")
+def admin_backup(user=Depends(require_admin)):
+    b = STORE.backup_now()
+    STORE.log(user["email"], "backup.created", b["name"], f"{b['bytes']} bytes")
+    return b
+
+
+@app.get("/api/v1/admin/backups")
+def admin_backups(user=Depends(require_admin)):
+    return STORE.list_backups()
+
+
+@app.get("/api/v1/admin/backups/{name}")
+def admin_backup_download(name: str, user=Depends(require_admin)):
+    if name not in [b["name"] for b in STORE.list_backups()]:
+        raise HTTPException(status_code=404, detail="No such backup")
+    return FileResponse(os.path.join(STORE.backup_dir, name), media_type="application/octet-stream", filename=name)
+
+
+def _backup_if_due():
+    latest = (STORE.list_backups() or [{"createdAt": 0}])[0]["createdAt"]
+    if _now_ms() - latest > 86_400_000:
+        b = STORE.backup_now()
+        STORE.log("system", "backup.created", b["name"], "daily automatic backup")
+
+
+def _backup_loop():
+    while True:
+        try:
+            _backup_if_due()
+        except Exception as exc:
+            print(f"[BACKUP] failed: {exc}")
+        time.sleep(3600)
+
+
+if os.getenv("EDGE_NO_BACKGROUND", "0") != "1":
+    threading.Thread(target=_backup_loop, daemon=True).start()
 
 
 # ── Status (real numbers where the machine can provide them) ─────
@@ -488,8 +877,9 @@ def _cpu_percent() -> float:
 @app.get("/status")
 def get_status(user=Depends(get_current_user)):
     gpu, gpu_mem = _gpu_stats()
-    processing = sum(1 for s in SESSIONS_DB if s["status"] == "PROCESSING")
-    failed = sum(1 for s in SESSIONS_DB if s["status"] == "FAILED")
+    everything = STORE.list_lectures()
+    processing = sum(1 for s in everything if s["status"] == "PROCESSING")
+    failed = sum(1 for s in everything if s["status"] == "FAILED")
     return {
         "cpuPercent": _cpu_percent(),
         "gpuPercent": gpu,
@@ -569,26 +959,23 @@ def list_sessions(user=Depends(get_current_user)):
 
 @app.get("/session/{session_id}")
 def get_session(session_id: str, user=Depends(get_current_user)):
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     return s
 
 
 @app.get("/session/{session_id}/progress")
 def get_session_progress(session_id: str, user=Depends(get_current_user)):
     """Stage-by-stage progress written by the orchestrator (status.json)."""
-    if _find_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+    _lecture_or_404(user, session_id)
     return _read_json(os.path.join(_session_dir(session_id), "status.json")) or {"status": "QUEUED"}
 
 
 @app.post("/session/{session_id}/reprocess")
 def reprocess_session(session_id: str, user=Depends(get_current_user)):
     """Runs the AI pipeline again on a stored lecture (e.g. after fixing the GPU setup)."""
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
+    if user.get("role") == "hod":
+        raise HTTPException(status_code=403, detail="Heads of department can read reports but not change them")
     if s["status"] == "PROCESSING":
         raise HTTPException(status_code=409, detail="This lecture is still being analysed")
     sdir = _session_dir(session_id)
@@ -598,9 +985,9 @@ def reprocess_session(session_id: str, user=Depends(get_current_user)):
             os.remove(os.path.join(sdir, name))
         except OSError:
             pass
-    s["status"], s["score"] = "PROCESSING", None
-    s.pop("finishedAt", None)
-    _save_db()
+    shutil.rmtree(os.path.join(sdir, "reference"), ignore_errors=True)    # pick up resources added since
+    STORE.update_lecture(session_id, status="PROCESSING", score=None, finishedAt=None)
+    STORE.log(user["email"], "lecture.reanalysed", session_id)
     _start_pipeline(session_id)
     return {"success": True, "message": "Analysis restarted"}
 
@@ -627,27 +1014,44 @@ async def upload_session_zip(
     except json.JSONDecodeError:
         meta = {}
 
-    sdir = _session_dir(sid)
-    os.makedirs(sdir, exist_ok=True)
-    zip_path = os.path.join(sdir, "upload.zip")
-    _save_upload(file, zip_path)
+    # The subject, topic, class and department must come from the admin's lists (see /api/v1/catalog).
+    try:
+        sel = CATALOG.resolve_selection(user, meta)
+    except CatalogError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    meta.update({"subject": sel["subject"], "topic": sel["topic"], "classRoom": sel["classRoom"],
+                 "department": sel["department"]})
+
+    # A staff member's recording is filed under themselves; an admin's board names the teacher (by email).
+    owner = _resolve_owner(user, (meta.get("teacherName") or "").strip(), (meta.get("teacherEmail") or "").strip())
+    fname = os.path.basename(file.filename or "upload.zip")
+    ext = os.path.splitext(fname)[1].lower()
+    if ext not in (".zip",) + tuple(extract.VIDEO_EXTS) + tuple(extract.AUDIO_EXTS):
+        raise HTTPException(status_code=400, detail="Send a recording (.zip from the app) or a video or audio file")
+    folder = STORE.new_lecture_folder(owner, sid)
+    sdir = STORE.abs_path(folder)
 
     frames = 0
-    try:
-        with zipfile.ZipFile(zip_path) as zf:
-            for member in zf.namelist():
-                name = os.path.basename(member)
-                if not name or name.startswith("."):
-                    continue
-                target = os.path.join(sdir, "frames", name) if name.lower().endswith(".jpg") else os.path.join(sdir, name)
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                with zf.open(member) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                frames += name.lower().endswith(".jpg")
-        os.remove(zip_path)
-    except zipfile.BadZipFile:
-        shutil.rmtree(sdir, ignore_errors=True)
-        raise HTTPException(status_code=400, detail="Uploaded file is not a valid .zip")
+    if ext != ".zip":                        # a video or audio recording picked from the phone: the AI reads it as is
+        _save_upload(file, os.path.join(sdir, "lecture" + ext))
+    else:
+        zip_path = os.path.join(sdir, "upload.zip")
+        _save_upload(file, zip_path)
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                for member in zf.namelist():
+                    name = os.path.basename(member)
+                    if not name or name.startswith("."):
+                        continue
+                    target = os.path.join(sdir, "frames", name) if name.lower().endswith(".jpg") else os.path.join(sdir, name)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with zf.open(member) as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    frames += name.lower().endswith(".jpg")
+            os.remove(zip_path)
+        except zipfile.BadZipFile:
+            shutil.rmtree(sdir, ignore_errors=True)
+            raise HTTPException(status_code=400, detail="Uploaded file is not a valid .zip")
 
     with open(os.path.join(sdir, "metadata.json"), "w", encoding="utf-8") as mf:
         json.dump({"sessionId": sid, "uploadedBy": user["name"], "metadata": meta}, mf, indent=2)
@@ -658,13 +1062,16 @@ async def upload_session_zip(
         except (TypeError, ValueError):
             return 0
 
-    has_audio = any(os.path.exists(os.path.join(sdir, n)) for n in ("audio.wav", "audio.m4a", "audio.mp3"))
-    _register_session(sid, (meta.get("teacherName") or "").strip() or user["name"],
-                      (meta.get("subject") or "").strip() or "General",
-                      classRoom=meta.get("classRoom") or "", department=meta.get("department") or "",
-                      topic=meta.get("topic") or "", durationSeconds=_int(meta.get("durationSeconds")),
-                      source=meta.get("source") or "edge_smartboard", hasAudio=has_audio,
-                      uploadedBy=user["email"], imageCount=frames)
+    has_audio = ext != ".zip" or any(os.path.exists(os.path.join(sdir, n)) for n in ("audio.wav", "audio.m4a", "audio.mp3"))
+    _register_session(sid, (owner["name"] if owner else (meta.get("teacherName") or "").strip()) or user["name"],
+                      sel["subject"] or "General", folder, owner,
+                      classRoom=sel["classRoom"], department=sel["department"],
+                      topic=sel["topic"], subjectId=sel["subjectId"], topicId=sel["topicId"], year=sel["year"],
+                      durationSeconds=_int(meta.get("durationSeconds")),
+                      source=meta.get("source") or ("video_upload" if ext != ".zip" else "edge_smartboard"),
+                      hasAudio=has_audio, uploadedBy=user["email"], imageCount=frames)
+    STORE.log(user["email"], "lecture.uploaded", sid,
+              f"{frames} frames, filed under {owner['name'] if owner else 'unassigned'}")
     _start_pipeline(sid)
     print(f"[UPLOAD] {sid}: {frames} frames stored in {sdir}")
     return {"success": True, "sessionId": sid, "message": "Upload received. Processing started."}
@@ -673,8 +1080,9 @@ async def upload_session_zip(
 @app.post("/capture/upload")             # older single-file upload path, kept for compatibility
 async def upload_session(file: UploadFile = FastAPIFile(None), user=Depends(get_current_user)):
     sid = f"SID-{secrets.token_hex(4).upper()}"
-    sdir = _session_dir(sid)
-    os.makedirs(sdir, exist_ok=True)
+    owner = _resolve_owner(user)
+    folder = STORE.new_lecture_folder(owner, sid)
+    sdir = STORE.abs_path(folder)
     if file and file.filename:
         name = os.path.basename(file.filename)
         dest = os.path.join(sdir, name)
@@ -683,7 +1091,8 @@ async def upload_session(file: UploadFile = FastAPIFile(None), user=Depends(get_
             with zipfile.ZipFile(dest) as zf:
                 zf.extractall(sdir)
             os.remove(dest)
-    _register_session(sid, user["name"], "General", uploadedBy=user["email"])
+    _register_session(sid, user["name"], "General", folder, owner, uploadedBy=user["email"])
+    STORE.log(user["email"], "lecture.uploaded", sid, "older upload path")
     _start_pipeline(sid)
     return {"success": True, "sessionId": sid, "message": "Upload received. Processing started."}
 
@@ -702,7 +1111,9 @@ async def upload_teacher_session(
     user=Depends(get_current_user),
 ):
     sid = f"TS-{secrets.token_hex(4).upper()}"
-    sdir = _session_dir(sid)
+    owner = _resolve_owner(user, teacher_name, teacher_id=teacher_id)
+    folder = STORE.new_lecture_folder(owner, sid)
+    sdir = STORE.abs_path(folder)
     os.makedirs(os.path.join(sdir, "frames"), exist_ok=True)
 
     _save_upload(video, os.path.join(sdir, os.path.basename(video.filename or "video.mp4")))
@@ -721,8 +1132,10 @@ async def upload_teacher_session(
             "fileSizeBytes": int(file_size_bytes or 0),
         }, mf, indent=2)
 
-    _register_session(sid, teacher_name, subject, uploadedBy=user["email"], teacherId=teacher_id,
+    _register_session(sid, teacher_name, subject, folder, owner, uploadedBy=user["email"], teacherId=teacher_id,
                       durationSeconds=int(duration_ms or 0) // 1000, imageCount=len(frames))
+    STORE.log(user["email"], "lecture.uploaded", sid,
+              f"{len(frames)} frames, filed under {owner['name'] if owner else 'unassigned'}")
     _start_pipeline(sid)
     return {
         "success": True,
@@ -743,9 +1156,7 @@ def list_reports(user=Depends(get_current_user)):
 
 @app.get("/reports/{session_id}")
 def get_report(session_id: str, user=Depends(get_current_user)):
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     report = _build_report(session_id)
     if report is None:
         detail = "Report not ready yet — the pipeline is still running." if s["status"] == "PROCESSING" \
@@ -767,9 +1178,9 @@ def get_history(page: int = 0, limit: int = 20, user=Depends(get_current_user)):
 def list_teachers(user=Depends(get_current_user)):
     sessions = _visible(user)
     profiles: dict[str, dict] = {}
+    accounts = {u["id"]: u for u in STORE.list_users()}
 
-    def profile(name: str, acct: Optional[dict] = None) -> dict:
-        key = name.strip().lower()
+    def profile(key: str, name: str, acct: Optional[dict] = None) -> dict:
         if key not in profiles:
             profiles[key] = {
                 "id": (acct or {}).get("id") or "t-" + hashlib.md5(key.encode()).hexdigest()[:8],
@@ -779,11 +1190,15 @@ def list_teachers(user=Depends(get_current_user)):
             }
         return profiles[key]
 
-    for acct in USERS.values():
-        if acct["role"] == "teacher" and (user.get("role") == "admin" or acct["email"] == user.get("email")):
-            profile(acct["name"], acct)
+    for acct in accounts.values():
+        if acct["role"] == "teacher" and _in_scope(user, acct):
+            profile(acct["id"], acct["name"], acct)
     for s in sessions:
-        p = profile(s.get("teacherName") or "Unknown")
+        acct = accounts.get(s["ownerId"]) if s.get("ownerId") else None
+        if user.get("role") == "hod" and (acct is None or not _in_scope(user, acct)):
+            continue                      # a HOD's staff list holds their own department's people only
+        p = profile(acct["id"], acct["name"], acct) if acct else \
+            profile("n:" + norm_name(s.get("teacherName") or "unknown"), s.get("teacherName") or "Unknown")
         p["subject"] = p["subject"] or s.get("subject", "")
         p["department"] = p["department"] or s.get("department", "")
         p["recordings"].append({
@@ -806,13 +1221,9 @@ def list_teachers(user=Depends(get_current_user)):
 
 
 # ── Notifications: built from what happened to the sessions ─────
-def _load_notif_state() -> dict:
-    return _read_json(NOTIF_STATE_FILE) or {}
-
-
 @app.get("/notifications")
 def list_notifications(user=Depends(get_current_user)):
-    last_read = _load_notif_state().get(user["email"], 0)
+    last_read = STORE.last_read(user["id"])
     items = []
     for s in _visible(user):
         sid, who = s["sessionId"], s.get("teacherName", "")
@@ -847,21 +1258,14 @@ def list_notifications(user=Depends(get_current_user)):
 
 @app.post("/notifications/read")
 def mark_notifications_read(user=Depends(get_current_user)):
-    state = _load_notif_state()
-    state[user["email"]] = _now_ms()
-    tmp = NOTIF_STATE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    os.replace(tmp, NOTIF_STATE_FILE)
+    STORE.mark_read(user["id"])
     return {"success": True}
 
 
 # ── Live view: latest board text and speech the pipeline has produced ──
 @app.get("/live/{session_id}")
 def get_live_frame(session_id: str, user=Depends(get_current_user)):
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     sdir = _session_dir(session_id)
     tr = _read_json(os.path.join(sdir, "transcript.json")) or {}
     utterances = tr.get("utterances") or []
@@ -920,9 +1324,7 @@ def monitor_page():
 @app.get("/session/{session_id}/log", response_class=PlainTextResponse)
 def session_log(session_id: str, lines: int = 400, user=Depends(get_current_user)):
     """The orchestrator's stage log followed by the pipelines' own output for this lecture."""
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     sdir = _session_dir(session_id)
     lines = max(10, min(lines, 5000))
     orch = _tail(os.path.join(sdir, "orchestrator.log"), 200)
@@ -933,9 +1335,7 @@ def session_log(session_id: str, lines: int = 400, user=Depends(get_current_user
 @app.get("/session/{session_id}/evaluation")
 def session_evaluation(session_id: str, user=Depends(get_current_user)):
     """Everything the AI produced for a lecture: full agent outputs, transcript and board text."""
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     sdir = _session_dir(session_id)
     tr = _read_json(os.path.join(sdir, "transcript.json")) or {}
     try:
@@ -972,13 +1372,33 @@ def session_evaluation(session_id: str, user=Depends(get_current_user)):
         "session": s,
         "progress": _read_json(os.path.join(sdir, "status.json")) or {},
         "summary": _build_report(session_id),
-        "evaluation": _read_json(os.path.join(sdir, "evaluation_report.json")),
+        "evaluation": _read_json(os.path.join(sdir, "evaluation_report.json")) or _saved_evaluation(session_id, s),
+        "reference": _read_json(os.path.join(sdir, "reference", "manifest.json")),
+        "versions": STORE.report_versions(session_id),
         "transcript": tr.get("full_text", ""),
         "words": len((tr.get("full_text") or "").split()),
         "utterances": len(tr.get("utterances") or []),
         "board": board[:20000],
         "frames": len(os.listdir(frames_dir)) if os.path.isdir(frames_dir) else 0,
     }
+
+
+def _saved_evaluation(session_id: str, s: dict):
+    """The AI's full evaluation from the database, when the file is gone (e.g. after cleaning up the media)."""
+    if s.get("status") != "COMPLETED":
+        return None
+    saved = STORE.latest_report(session_id)
+    return saved["evaluation"] if saved else None
+
+
+@app.get("/session/{session_id}/report/{version}")
+def session_report_version(session_id: str, version: int, user=Depends(get_current_user)):
+    """An older (or the current) saved version of a lecture's report; Re-analyse keeps every version."""
+    _lecture_or_404(user, session_id)
+    saved = STORE.report_version(session_id, version)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="No such report version")
+    return saved
 
 
 def _frame_files(session_id: str) -> list:
@@ -992,17 +1412,13 @@ def _frame_files(session_id: str) -> list:
 @app.get("/session/{session_id}/frames")
 def session_frames(session_id: str, user=Depends(get_current_user)):
     """Names of the board frames the device sent for this lecture, in order."""
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     return {"frames": _frame_files(session_id)}
 
 
 @app.get("/session/{session_id}/frames/{name}")
 def session_frame(session_id: str, name: str, user=Depends(get_current_user)):
-    s = _find_session(session_id)
-    if s is None or s not in _visible(user):
-        raise HTTPException(status_code=404, detail="Session not found")
+    s = _lecture_or_404(user, session_id)
     if name not in _frame_files(session_id):          # also blocks ../ tricks
         raise HTTPException(status_code=404, detail="No such frame")
     return FileResponse(os.path.join(_session_dir(session_id), "frames", name))
@@ -1048,8 +1464,12 @@ async def _track_boards(request: Request, call_next):
         b = BOARDS.setdefault(ip, {"ip": ip, "firstSeen": time.time()})
         b["lastSeen"] = time.time()
         tok = request.headers.get("authorization", "").replace("Bearer ", "").strip()
-        if tok in TOKENS:
-            b["user"] = TOKENS[tok].get("name") or TOKENS[tok].get("email")
+        try:
+            who = STORE.user_for_token(tok) if tok else None
+        except Exception:
+            who = None
+        if who:
+            b["user"] = who.get("name") or who.get("email")
     return await call_next(request)
 
 
@@ -1062,12 +1482,406 @@ def _port_open(host: str, port: int) -> bool:
 
 
 @app.get("/api/v1/nodes")
-def nodes(user=Depends(get_current_user)):
+def nodes(user=Depends(require_admin)):
     now = time.time()
     boards = [{**b, "online": now - b["lastSeen"] < BOARD_ONLINE_SECONDS, "secondsAgo": int(now - b["lastSeen"])}
               for b in sorted(BOARDS.values(), key=lambda b: -b["lastSeen"])]
     services = [{"name": n, "port": p, "required": req, "online": _port_open(h, p)} for n, h, p, req in SERVICES]
     return {"boards": boards, "services": services, "serverTime": int(now)}
+
+
+# ── Catalogue: what a teacher can pick, and the reference material per subject ──
+MAX_RESOURCE_BYTES = int(os.getenv("EDGE_MAX_RESOURCE_MB", "500")) * 1024 * 1024
+_MODEL_JOBS = threading.Lock()          # picture / audio / video resources use the GPU: one at a time
+
+
+class OptionRequest(BaseModel):
+    kind: str
+    name: str
+
+
+class SubjectRequest(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    department: Optional[str] = None
+    year: Optional[int] = None               # 1-4: the batch this subject is taught to
+    active: Optional[bool] = None
+
+
+class DepartmentRequest(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+
+
+class TopicRequest(BaseModel):
+    name: Optional[str] = None
+    names: Optional[List[str]] = None        # several at once (one per line in the monitor)
+
+
+class ResourceUpdate(BaseModel):
+    title: Optional[str] = None
+    topicId: Optional[str] = None            # "" = the whole subject
+
+
+class StaffSubjectsRequest(BaseModel):
+    subjectIds: List[str] = []
+
+
+def _catalog_error(exc: Exception):
+    raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/v1/catalog")
+def catalog_for_app(user=Depends(get_current_user)):
+    """The drop-downs the app shows: subjects (with their topics), departments and classrooms.
+    A staff member gets the subjects assigned to them (all of them if none are assigned)."""
+    d = CATALOG.app_catalog(user)
+    if user.get("role") == "admin":          # an admin's board also picks whose lecture this is
+        d["teachers"] = [{"name": u["name"], "email": u["email"]} for u in STORE.list_users() if u["role"] == "teacher"]
+    return d
+
+
+@app.get("/api/v1/admin/catalog")
+def admin_catalog(user=Depends(require_admin)):
+    return {"subjects": CATALOG.list_subjects(include_inactive=True), "departments": CATALOG.departments(),
+            "classrooms": CATALOG.options("classroom"), "years": CATALOG_YEARS}
+
+
+@app.post("/api/v1/admin/departments")
+def add_department(body: DepartmentRequest, user=Depends(require_admin)):
+    try:
+        d = CATALOG.add_department(body.name or "", body.code or "")
+    except CatalogError as e:
+        _catalog_error(e)
+    STORE.log(user["email"], "catalog.department_added", d["name"])
+    return d
+
+
+@app.patch("/api/v1/admin/departments/{dept_id}")
+def update_department(dept_id: int, body: DepartmentRequest, user=Depends(require_admin)):
+    try:
+        d = CATALOG.rename_department(dept_id, body.name, body.code)
+    except CatalogError as e:
+        _catalog_error(e)
+    if not d:
+        raise HTTPException(status_code=404, detail="No such department")
+    if d["name"] != d["old"]:
+        STORE.log(user["email"], "catalog.department_renamed", d["old"], d["name"])
+    return d
+
+
+@app.delete("/api/v1/admin/departments/{dept_id}")
+def remove_department(dept_id: int, user=Depends(require_admin)):
+    try:
+        d = CATALOG.remove_department(dept_id)
+    except CatalogError as e:
+        _catalog_error(e)
+    if not d:
+        raise HTTPException(status_code=404, detail="No such department")
+    STORE.log(user["email"], "catalog.department_removed", d["name"])
+    return {"success": True}
+
+
+@app.get("/api/v1/admin/data-health")
+def data_health(user=Depends(require_admin)):
+    """What to fix so every lecture maps cleanly to a teacher, subject, year, topic and reference."""
+    return {"issues": CATALOG.data_health()}
+
+
+@app.post("/api/v1/admin/data-health/link")
+def link_now(user=Depends(require_admin)):
+    n = _link_lectures(user["email"])
+    return {"linked": n, "issues": CATALOG.data_health()}
+
+
+@app.get("/api/v1/department")
+def department_overview(name: Optional[str] = None, user=Depends(require_admin_or_hod)):
+    """A department at a glance (HOD: their own; admin: any, with ?name=): its staff and what each teaches, and
+    lecture numbers and average score per year of the batch."""
+    dept = user["department"] if user["role"] == "hod" else (name or "")
+    if not dept:
+        raise HTTPException(status_code=400, detail="Say which department")
+    low = dept.strip().lower()
+    staff = [r for r in STORE.staff_summaries() if r["role"] == "teacher" and r["active"]
+             and r["department"].strip().lower() == low]
+    for r in staff:
+        r["subjects"] = _assignments(r["id"])
+    lect = [l for l in STORE.list_lectures(user if user["role"] == "hod" else None)
+            if (l.get("department") or "").strip().lower() == low or l["ownerId"] in {r["id"] for r in staff}]
+    years = []
+    for y in (1, 2, 3, 4):
+        ls = [l for l in lect if l.get("year") == y]
+        sc = [l["score"] for l in ls if l["score"] is not None]
+        years.append({"year": y, "label": CATALOG_YEARS[y - 1]["label"], "lectures": len(ls),
+                      "avgScore": round(sum(sc) / len(sc), 1) if sc else None,
+                      "subjects": [s for s in CATALOG.list_subjects() if s["department"].lower() == low and s["year"] == y]})
+    hods = [{"name": u["name"], "email": u["email"]} for u in STORE.list_users() if u["role"] == "hod"
+            and u["department"].strip().lower() == low]
+    sc = [l["score"] for l in lect if l["score"] is not None]
+    return {"department": dept, "hods": hods, "staff": staff, "years": years, "lectures": len(lect),
+            "avgScore": round(sum(sc) / len(sc), 1) if sc else None}
+
+
+@app.post("/api/v1/admin/options")
+def add_option(body: OptionRequest, user=Depends(require_admin)):
+    try:
+        o = CATALOG.add_option(body.kind, body.name)
+    except CatalogError as e:
+        _catalog_error(e)
+    STORE.log(user["email"], "catalog.option_added", body.kind, o["name"])
+    return o
+
+
+@app.delete("/api/v1/admin/options/{option_id}")
+def remove_option(option_id: int, user=Depends(require_admin)):
+    o = CATALOG.remove_option(option_id)
+    if not o:
+        raise HTTPException(status_code=404, detail="Not in the list")
+    STORE.log(user["email"], "catalog.option_removed", o["kind"], o["name"])
+    return {"success": True}
+
+
+@app.post("/api/v1/admin/subjects")
+def create_subject(body: SubjectRequest, user=Depends(require_admin)):
+    try:
+        sub = CATALOG.create_subject(body.name or "", body.code or "", body.department or "", body.year)
+    except CatalogError as e:
+        _catalog_error(e)
+    STORE.log(user["email"], "catalog.subject_added", sub["name"], sub["id"])
+    _link_lectures(user["email"])
+    return sub
+
+
+def _subject_or_404(subject_id: str) -> dict:
+    sub = CATALOG.get_subject(subject_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail="No such subject")
+    return sub
+
+
+@app.get("/api/v1/admin/subjects/{subject_id}")
+def subject_detail(subject_id: str, user=Depends(require_admin)):
+    sub = _subject_or_404(subject_id)
+    sub["resources"] = CATALOG.list_resources(subject_id)
+    return sub
+
+
+@app.patch("/api/v1/admin/subjects/{subject_id}")
+def update_subject(subject_id: str, body: SubjectRequest, user=Depends(require_admin)):
+    old = _subject_or_404(subject_id)
+    try:
+        sub = CATALOG.update_subject(subject_id, name=body.name, code=body.code, department=body.department,
+                                     year=body.year, active=body.active)
+    except CatalogError as e:
+        _catalog_error(e)
+    if body.active is not False:
+        _link_lectures(user["email"])
+    what = "catalog.subject_removed" if body.active is False else "catalog.subject_changed"
+    STORE.log(user["email"], what, old["name"], sub["name"] if sub["name"] != old["name"] else "")
+    sub["resources"] = CATALOG.list_resources(subject_id)
+    return sub
+
+
+@app.post("/api/v1/admin/subjects/{subject_id}/topics")
+def add_topics(subject_id: str, body: TopicRequest, user=Depends(require_admin)):
+    sub = _subject_or_404(subject_id)
+    names = body.names or ([body.name] if body.name else [])
+    if not names:
+        raise HTTPException(status_code=400, detail="Give a topic name")
+    added, skipped = [], []
+    for n in names:
+        if not (n or "").strip():
+            continue
+        try:
+            added.append(CATALOG.add_topic(subject_id, n))
+        except CatalogError as e:
+            skipped.append(str(e))
+    if not added and skipped:
+        raise HTTPException(status_code=400, detail=skipped[0])
+    STORE.log(user["email"], "catalog.topics_added", sub["name"], ", ".join(t["name"] for t in added)[:200])
+    _link_lectures(user["email"])
+    return {"added": added, "skipped": skipped}
+
+
+@app.patch("/api/v1/admin/topics/{topic_id}")
+def rename_topic(topic_id: str, body: TopicRequest, user=Depends(require_admin)):
+    if not CATALOG.get_topic(topic_id):
+        raise HTTPException(status_code=404, detail="No such topic")
+    try:
+        CATALOG.rename_topic(topic_id, body.name or "")
+    except CatalogError as e:
+        _catalog_error(e)
+    except Exception:
+        raise HTTPException(status_code=400, detail="That subject already has a topic with this name")
+    return {"success": True}
+
+
+@app.delete("/api/v1/admin/topics/{topic_id}")
+def delete_topic(topic_id: str, user=Depends(require_admin)):
+    t = CATALOG.get_topic(topic_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="No such topic")
+    CATALOG.delete_topic(topic_id)
+    STORE.log(user["email"], "catalog.topic_removed", t["name"], t["subject_id"])
+    return {"success": True}
+
+
+def _process_resource(rid: str):
+    """Reads a resource's text in the background: directly for documents, through the AI models for
+    pictures, sound, video and scanned PDFs."""
+    files = CATALOG.resource_files(rid)
+    if not files:
+        return
+    CATALOG.update_resource(rid, status="PROCESSING", note="")
+    try:
+        try:
+            text = extract.extract_text(files["original"])
+        except extract.NeedsModels:
+            if not os.path.exists(REFERENCE_RUNNER):
+                raise RuntimeError("Reading pictures, sound, video and scanned PDFs needs the AI pipeline "
+                                   "(server/orchestrator/run_reference.py was not found)")
+            with _MODEL_JOBS:
+                with open(os.path.join(files["dir"], "extract.log"), "w", encoding="utf-8") as log:
+                    rc = subprocess.call([sys.executable, REFERENCE_RUNNER, "--file", files["original"],
+                                          "--out", files["text"]], stdout=log, stderr=subprocess.STDOUT)
+            text = ""
+            if os.path.exists(files["text"]):
+                text = extract.clean(open(files["text"], encoding="utf-8", errors="replace").read())
+            if rc != 0 or not text:
+                raise RuntimeError("The AI could not read any text from this file (see extract.log in its folder)")
+        if len(text.strip()) < 20:
+            raise RuntimeError("No readable text was found in this file")
+        with open(files["text"], "w", encoding="utf-8") as f:
+            f.write(text)
+        CATALOG.update_resource(rid, status="READY", textChars=len(text), note="")
+    except Exception as exc:
+        CATALOG.update_resource(rid, status="FAILED", note=str(exc)[:300])
+
+
+def _recover_resources():
+    for sub in CATALOG.list_subjects(include_inactive=True):
+        for r in CATALOG.list_resources(sub["id"]):
+            if r["status"] in ("PENDING", "PROCESSING"):
+                threading.Thread(target=_process_resource, args=(r["id"],), daemon=True).start()
+
+
+@app.post("/api/v1/admin/subjects/{subject_id}/resources")
+async def upload_resource(
+    subject_id: str,
+    file: UploadFile = FastAPIFile(...),
+    title: str = Form(""),
+    topic_id: str = Form(""),
+    user=Depends(require_admin),
+):
+    """Adds a book, paper, slides, syllabus, picture or video to a subject. Lectures on that subject are
+    compared with it. Documents are readable straight away; pictures, sound and video take a few minutes."""
+    sub = _subject_or_404(subject_id)
+    fname = os.path.basename(file.filename or "resource")
+    ext = os.path.splitext(fname)[1].lower()
+    if ext not in extract.ACCEPTED_EXTS:
+        raise HTTPException(status_code=400, detail=f"Files of type '{ext or 'unknown'}' are not supported. "
+                            "Use PDF, Word, PowerPoint, Excel, text, a picture, audio or video.")
+    if topic_id and not (CATALOG.get_topic(topic_id) or {}).get("subject_id") == subject_id:
+        raise HTTPException(status_code=400, detail="That topic does not belong to this subject")
+    rid, rel = CATALOG.new_resource_folder(subject_id)
+    dest = os.path.join(CATALOG.abs_folder(rel), fname)
+    _save_upload(file, dest)
+    size = os.path.getsize(dest)
+    if size > MAX_RESOURCE_BYTES:
+        shutil.rmtree(CATALOG.abs_folder(rel), ignore_errors=True)
+        raise HTTPException(status_code=413, detail=f"File is larger than {MAX_RESOURCE_BYTES // 1048576} MB")
+    try:
+        res = CATALOG.add_resource(rid, subject_id, topic_id or None,
+                                   title.strip() or os.path.splitext(fname)[0], extract.kind_of(fname),
+                                   fname, rel, size, user["email"])
+    except CatalogError as e:
+        shutil.rmtree(CATALOG.abs_folder(rel), ignore_errors=True)
+        _catalog_error(e)
+    STORE.log(user["email"], "catalog.resource_added", sub["name"], f"{res['title']} ({fname}, {size // 1024} KB)")
+    threading.Thread(target=_process_resource, args=(rid,), daemon=True).start()
+    return res
+
+
+def _resource_or_404(rid: str) -> dict:
+    r = CATALOG.get_resource(rid)
+    if not r:
+        raise HTTPException(status_code=404, detail="No such resource")
+    return r
+
+
+@app.patch("/api/v1/admin/resources/{rid}")
+def update_resource(rid: str, body: ResourceUpdate, user=Depends(require_admin)):
+    r = _resource_or_404(rid)
+    if body.topicId:
+        t = CATALOG.get_topic(body.topicId)
+        if not t or t["subject_id"] != r["subjectId"]:
+            raise HTTPException(status_code=400, detail="That topic does not belong to this subject")
+    fields = {}
+    if body.title is not None:
+        fields["title"] = body.title.strip() or r["title"]
+    if body.topicId is not None:
+        fields["topicId"] = body.topicId or None
+    CATALOG.update_resource(rid, **fields)
+    return CATALOG.get_resource(rid)
+
+
+@app.delete("/api/v1/admin/resources/{rid}")
+def delete_resource(rid: str, user=Depends(require_admin)):
+    r = CATALOG.delete_resource(rid)
+    if not r:
+        raise HTTPException(status_code=404, detail="No such resource")
+    STORE.log(user["email"], "catalog.resource_removed", r["title"], r["filename"])
+    return {"success": True}
+
+
+@app.post("/api/v1/admin/resources/{rid}/retry")
+def retry_resource(rid: str, user=Depends(require_admin)):
+    r = _resource_or_404(rid)
+    if r["status"] == "PROCESSING":
+        raise HTTPException(status_code=409, detail="Still being read")
+    threading.Thread(target=_process_resource, args=(rid,), daemon=True).start()
+    return {"success": True}
+
+
+@app.get("/api/v1/admin/resources/{rid}/file")
+def resource_file(rid: str, user=Depends(require_admin)):
+    r = _resource_or_404(rid)
+    return FileResponse(CATALOG.resource_files(rid)["original"], filename=r["filename"])
+
+
+@app.get("/api/v1/admin/resources/{rid}/text", response_class=PlainTextResponse)
+def resource_text(rid: str, chars: int = 6000, user=Depends(require_admin)):
+    """The beginning of the text the AI reads from this resource (to check it was read properly)."""
+    _resource_or_404(rid)
+    try:
+        with open(CATALOG.resource_files(rid)["text"], encoding="utf-8", errors="replace") as f:
+            return f.read(max(200, min(chars, 50000)))
+    except OSError:
+        return ""
+
+
+@app.get("/api/v1/users/{email}/subjects")
+def staff_subjects(email: str, user=Depends(require_admin_or_hod)):
+    acct = _account_or_404(email)
+    if not _in_scope(user, acct):
+        raise HTTPException(status_code=403, detail="That person is not in your department")
+    return {"subjectIds": CATALOG.staff_subject_ids(acct["id"]), "subjects": _assignments(acct["id"])}
+
+
+@app.put("/api/v1/users/{email}/subjects")
+def set_staff_subjects(email: str, body: StaffSubjectsRequest, user=Depends(require_admin)):
+    """Sets the subjects (each one a department + year) this staff member teaches. They can record only these."""
+    acct = _account_or_404(email)
+    if acct["role"] != "teacher":
+        raise HTTPException(status_code=400, detail="Only staff teach subjects")
+    CATALOG.set_staff_subjects(acct["id"], body.subjectIds)
+    now = _assignments(acct["id"])
+    STORE.log(user["email"], "staff.subjects_set", acct["email"],
+              ", ".join(f"{a['name']} ({a['department']}, {a['yearLabel']})" for a in now)[:200] or "none")
+    return {"subjectIds": CATALOG.staff_subject_ids(acct["id"]), "subjects": now}
+
+
+_recover_resources()
 
 
 # ── Health check ─────────────────────────────────────────────────
@@ -1085,6 +1899,7 @@ if __name__ == "__main__":
     print(f"  Docs:     http://localhost:{PORT}/docs")
     print(f"  Sessions: {SESSIONS_DIR}")
     print(f"  Pipeline: {'ON -> ' + ORCHESTRATOR if RUN_PIPELINE else 'OFF (EDGE_RUN_PIPELINE=0)'}")
-    print(f"  Accounts: {USERS_FILE}  (first start: admin@edge.school/admin123, teacher@edge.school/teacher123)")
+    print(f"  Database: {STORE.db_path}  (backups in {STORE.backup_dir})")
+    print("  First start of a fresh install: admin@edge.school/admin123, teacher@edge.school/teacher123 (change them)")
     print("=" * 55 + "\n")
     uvicorn.run(app, host="0.0.0.0", port=PORT, reload=False)

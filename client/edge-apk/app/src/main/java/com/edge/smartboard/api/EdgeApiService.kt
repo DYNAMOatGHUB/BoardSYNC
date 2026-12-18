@@ -22,6 +22,9 @@ interface EdgeApiService {
         @Part("metadata") metadata: RequestBody
     ): Response<UploadResponse>
 
+    @GET("/api/v1/catalog")
+    suspend fun getCatalog(@Header("Authorization") token: String): Response<AppCatalog>
+
     @POST("/api/v1/auth/logout")
     suspend fun logout(@Header("Authorization") token: String): Response<SimpleResponse>
 

@@ -20,6 +20,7 @@ import logging
 from app.models.schemas import TeachingContext
 from app.models.state import AgentState
 from app.graph.faculty_graph import faculty_graph
+from app.services import reference_service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("run_session_eval")
@@ -33,7 +34,8 @@ def _read(path: str) -> str:
 
 
 def build_context_from_session_dir(session_dir: str, faculty_name: str, subject: str,
-                                   syllabus_topics: list) -> TeachingContext:
+                                   syllabus_topics: list):
+    """Returns (TeachingContext, reference_info). reference_info says what the lecture was compared with."""
     visual = _read(os.path.join(session_dir, "smartboard_context.md"))
 
     transcript = _read(os.path.join(session_dir, "transcript.md"))
@@ -49,10 +51,22 @@ def build_context_from_session_dir(session_dir: str, faculty_name: str, subject:
     if not transcript:
         logger.warning("No transcript — evaluating from board content only.")
 
-    if syllabus_topics:
-        rag = "Expected syllabus topics for this session:\n" + "\n".join(f"  - {t}" for t in syllabus_topics)
+    # Reference material stored for this subject (books, notes, syllabus...) is searched for the passages
+    # that matter to this lecture; without any, the old behaviour (topic list only) is kept.
+    try:
+        manifest, _ = reference_service.load(session_dir)
+    except Exception as exc:
+        logger.warning(f"Could not read the reference material: {exc}")
+        manifest = None
+    if manifest is not None:
+        rag, ref_info = reference_service.build_rag(session_dir, syllabus_topics, subject, transcript, visual)
+        logger.info(f"Reference material: used={ref_info['used']}, excerpts={ref_info['excerpts']}")
     else:
-        rag = "No syllabus topics provided. Evaluate based on content observed."
+        ref_info = {"used": False, "subject": subject, "topics": syllabus_topics, "resources": [], "excerpts": 0}
+        if syllabus_topics:
+            rag = "Expected syllabus topics for this session:\n" + "\n".join(f"  - {t}" for t in syllabus_topics)
+        else:
+            rag = "No syllabus topics provided. Evaluate based on content observed."
 
     return TeachingContext(
         faculty_name=faculty_name,
@@ -61,7 +75,7 @@ def build_context_from_session_dir(session_dir: str, faculty_name: str, subject:
         transcript=transcript or "No audio transcript available.",
         visual_summary=visual or "No smartboard content available.",
         rag_context=rag,
-    )
+    ), ref_info
 
 
 def _dump(obj):
@@ -69,7 +83,7 @@ def _dump(obj):
 
 
 def evaluate_session_dir(session_dir: str, faculty_name: str, subject: str, syllabus_topics: list) -> dict:
-    context = build_context_from_session_dir(session_dir, faculty_name, subject, syllabus_topics)
+    context, ref_info = build_context_from_session_dir(session_dir, faculty_name, subject, syllabus_topics)
     final = faculty_graph.invoke(AgentState(context=context))
     get = (lambda k: final.get(k)) if isinstance(final, dict) else (lambda k: getattr(final, k, None))
 
@@ -81,6 +95,7 @@ def evaluate_session_dir(session_dir: str, faculty_name: str, subject: str, syll
         "faculty_name": faculty_name,
         "subject": subject,
         "session_id": context.session_id,
+        "reference": ref_info,
         "report": _dump(get("final_report")),
         "curriculum": _dump(get("curriculum_result")),
         "pedagogy": _dump(get("pedagogy_result")),

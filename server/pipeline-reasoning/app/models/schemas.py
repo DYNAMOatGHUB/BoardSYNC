@@ -35,6 +35,9 @@ class CurriculumResult(BaseModel):
 
     extra_topics: List[str]
 
+    # statements the teacher made that the reference material contradicts (empty without a reference)
+    contradictions: List[str] = Field(default_factory=list)
+
     summary: str
 
 
@@ -158,4 +161,4 @@ class AgentState(BaseModel):
 
     audit_result: Optional[AuditResult] = None
 
-    final_report: Optional[FacultyEvaluationReport] = None
+    final_report: Optional[FacultyEvaluationReport] = None
